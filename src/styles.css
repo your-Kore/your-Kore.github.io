@@ -1832,3 +1832,128 @@ img, video { max-width: 100%; }
     padding-inline: 11px;
   }
 }
+
+/* GIF picker polish: visible close control, tap-outside dismissal and a cleaner mobile sheet. */
+.chat-gif-backdrop {
+  display: none;
+}
+
+.chat-gif-picker-titlebar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.chat-gif-picker-titlebar > .chat-gif-picker-heading {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.chat-gif-close {
+  display: grid !important;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  min-width: 38px;
+  min-height: 38px !important;
+  padding: 0 !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 11px !important;
+  background: rgba(255, 255, 255, .055) !important;
+  color: #e6ebf7 !important;
+  box-shadow: none !important;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.chat-gif-close:hover {
+  border-color: rgba(156, 139, 255, .55) !important;
+  background: rgba(145, 126, 244, .18) !important;
+  transform: rotate(4deg);
+}
+
+.chat-gif-close:focus-visible,
+.chat-gif-categories button:focus-visible,
+.chat-gif-send:focus-visible {
+  outline: 2px solid #9c8bff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .chat-gif-backdrop {
+    display: block;
+    position: fixed;
+    z-index: 1199;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 100dvh;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(2, 6, 14, .56);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  .chat-gif-picker {
+    z-index: 1200;
+    height: min(73dvh, 650px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 18px);
+    min-height: min(350px, calc(100dvh - 18px));
+    padding: 13px;
+    gap: 10px;
+    border-radius: 21px;
+    box-shadow: 0 22px 64px rgba(0, 0, 0, .56);
+  }
+
+  .chat-gif-picker-head {
+    gap: 8px;
+  }
+
+  .chat-gif-picker-titlebar {
+    min-height: 40px;
+    gap: 10px;
+  }
+
+  .chat-gif-picker-titlebar > .chat-gif-picker-heading strong {
+    font-size: 15px;
+  }
+
+  .chat-gif-picker-titlebar > .chat-gif-picker-heading small {
+    font-size: 11px;
+  }
+
+  .chat-gif-close {
+    flex-basis: 40px;
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px !important;
+    border-radius: 12px !important;
+  }
+
+  .chat-gif-grid {
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(150, 164, 194, .35) transparent;
+  }
+
+  /* Attribution is already attached to each GIF card; hide the repeated footer on small screens. */
+  .chat-gif-credit {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .chat-gif-picker {
+    padding: 11px;
+    gap: 9px;
+  }
+
+  .chat-gif-picker-titlebar > .chat-gif-picker-heading small {
+    max-width: 230px;
+  }
+}
