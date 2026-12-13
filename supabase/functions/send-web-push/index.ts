@@ -68,15 +68,29 @@ Deno.serve(async (request: Request) => {
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       }, pushPayload, { TTL: 120, urgency: "high" })
       sent += 1
+
     } catch (error) {
-      const statusCode = Number((error as { statusCode?: number })?.statusCode || 0)
+      const pushError = error as {
+        statusCode?: number
+        body?: string
+        headers?: Record<string, string>
+        message?: string
+      }
+
+      const statusCode = Number(pushError?.statusCode || 0)
+
       if (statusCode === 404 || statusCode === 410) {
         await admin.from("push_subscriptions").delete().eq("id", subscription.id)
         removed += 1
       } else {
-        console.error("Web Push delivery failed", statusCode || "unknown status")
+        console.error("Web Push delivery failed:", {
+          statusCode: statusCode || "unknown",
+          body: pushError?.body,
+          message: pushError?.message,
+        })
       }
     }
+
   }
 
   return json({ sent, removed })
