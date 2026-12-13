@@ -49,6 +49,48 @@ const CHAT_GIF_CATALOG: GifCatalogItem[] = [
 ]
 const CHAT_GIF_CATEGORIES = ['Все', 'Привет', 'Смешно', 'Танцы', 'Эмоции', 'Животные', 'Праздник', 'Настроение'] as const
 
+type GiphyGif = {
+  id: string
+  title: string
+  url: string
+  previewUrl: string
+  userName: string
+  sourceUrl: string
+  analytics?: {
+    onload?: { url?: string }
+    onclick?: { url?: string }
+    onsent?: { url?: string }
+  }
+}
+
+type GiphyApiItem = {
+  id?: string
+  title?: string
+  url?: string
+  images?: {
+    fixed_height_small?: { url?: string }
+    downsized_small?: { url?: string }
+    fixed_height?: { url?: string }
+    downsized_medium?: { url?: string }
+    downsized?: { url?: string }
+    original?: { url?: string }
+  }
+  user?: { display_name?: string; username?: string }
+  analytics?: GiphyGif['analytics']
+}
+
+// Search categories are sent as exact search terms to GIPHY.
+const GIPHY_QUICK_CATEGORIES = [
+  { label: 'Популярное', query: '' },
+  { label: 'Мемы', query: 'memes' },
+  { label: 'Реакции', query: 'reaction' },
+  { label: 'Коты', query: 'cats' },
+  { label: 'Привет', query: 'hello' },
+  { label: 'Танцы', query: 'dance' },
+  { label: 'Игры', query: 'gaming' },
+  { label: 'Праздник', query: 'celebration' },
+] as const
+
 function Avatar({ profile, size = 38 }: { profile?: ProfileRow | null; size?: number }) {
   const [url, setUrl] = useState('')
   useEffect(() => { let live = true; if (!profile?.avatar_path || !supabase) { setUrl(''); return () => { live = false } }; supabase.storage.from('avatars').createSignedUrl(profile.avatar_path, 1800).then(({ data }) => { if (live) setUrl(data?.signedUrl ?? '') }); return () => { live = false } }, [profile?.avatar_path])
@@ -71,6 +113,21 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   const [gifUrl, setGifUrl] = useState('')
   const [gifSearch, setGifSearch] = useState('')
   const [gifCategory, setGifCategory] = useState<(typeof CHAT_GIF_CATEGORIES)[number]>('Все')
+  const [gifProvider, setGifProvider] = useState<'giphy' | 'library'>('giphy')
+  const [giphyCategory, setGiphyCategory] = useState<string>('Популярное')
+  const [giphyItems, setGiphyItems] = useState<GiphyGif[]>([])
+  const [giphyLoading, setGiphyLoading] = useState(false)
+  const [giphyError, setGiphyError] = useState('')
+  const [giphyOffset, setGiphyOffset] = useState(0)
+  const [giphyHasMore, setGiphyHasMore] = useState(false)
+  const [recentGifSearches, setRecentGifSearches] = useState<string[]>(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem('kore-giphy-recent-searches') || '[]')
+      return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === 'string').slice(0, 6) : []
+    } catch { return [] }
+  })
+  const giphyCustomerIdRef = useRef<Promise<string> | null>(null)
+  const giphyOnloadTrackedRef = useRef<Set<string>>(new Set())
   const messageScrollerRef = useRef<HTMLDivElement | null>(null)
   const keepLatestMessageInView = useRef(true)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
@@ -339,15 +396,93 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     }
   }
 
+  async function getGiphyCustomerId() {
+    if (!giphyCustomerIdRef.current) {
+      giphyCustomerIdRef.current = (async () => {
+        try {
+          const existing = window.localStorage.getItem('kore-giphy-customer-id')
+          if (existing) return existing
+        } catch { /* Continue with a new anonymous ID. */ }
+
+        const apiKey = import.meta.env.VITE_GIPHY_API_KEY?.trim()
+        if (apiKey) {
+          try {
+            const randomIdUrl = new URL('https://api.giphy.com/v1/randomid')
+            randomIdUrl.searchParams.set('api_key', apiKey)
+            const response = await fetch(randomIdUrl.toString(), { cache: 'no-store' })
+            const payload = await response.json().catch(() => ({}))
+            const randomId = payload?.data?.id || payload?.data?.random_id
+            if (response.ok && typeof randomId === 'string' && randomId) {
+              try { window.localStorage.setItem('kore-giphy-customer-id', randomId) } catch { /* Storage is optional. */ }
+              return randomId
+            }
+          } catch { /* Fall back to an anonymous local ID. */ }
+        }
+
+        const generated = window.crypto?.randomUUID?.() || `kore-${Date.now()}-${Math.random().toString(36).slice(2)}`
+        try { window.localStorage.setItem('kore-giphy-customer-id', generated) } catch { /* Storage is optional. */ }
+        return generated
+      })()
+    }
+    return giphyCustomerIdRef.current
+  }
+
+  async function pingGiphyAnalytics(analyticsUrl?: string) {
+    if (!analyticsUrl) return
+    try {
+      const target = new URL(analyticsUrl)
+      target.searchParams.set('customer_id', await getGiphyCustomerId())
+      target.searchParams.set('ts', String(Date.now()))
+      void fetch(target.toString(), { method: 'GET', mode: 'no-cors', cache: 'no-store', keepalive: true }).catch(() => undefined)
+    } catch { /* Analytics must never interrupt sending a message. */ }
+  }
+
+  function rememberRecentGifSearch(value: string) {
+    const term = value.trim().slice(0, 50)
+    if (!term) return
+    setRecentGifSearches(current => {
+      const next = [term, ...current.filter(item => item.toLocaleLowerCase('ru') !== term.toLocaleLowerCase('ru'))].slice(0, 6)
+      try { window.localStorage.setItem('kore-giphy-recent-searches', JSON.stringify(next)) } catch { /* Search history is optional. */ }
+      return next
+    })
+  }
+
+  async function sendGiphyGif(gif: GiphyGif) {
+    if (!activeConversation || messageUploading) return
+    setMessageUploading(true)
+    setError('')
+    try {
+      const { error: insertError } = await db().from('messages').insert({
+        conversation_id: activeConversation,
+        sender_id: user.id,
+        body: messageText.trim(),
+        message_type: 'gif',
+        media_url: gif.url,
+      })
+      if (insertError) throw insertError
+      pingGiphyAnalytics(gif.analytics?.onsent?.url)
+      setMessageText('')
+      setShowGifPicker(false)
+      setGifSearch('')
+      setGiphyItems([])
+      keepLatestMessageInView.current = true
+      await loadMessages(activeConversation)
+    } catch (gifError) {
+      setError(err(gifError))
+    } finally {
+      setMessageUploading(false)
+    }
+  }
+
   async function sendGif(e: FormEvent) {
     e.preventDefault()
     if (!activeConversation || messageUploading) return
     try {
       const parsed = new URL(gifUrl.trim())
       const host = parsed.hostname.toLowerCase()
-      const allowedHost = /^media\d*\.tenor\.com$/.test(host) || /^media\d*\.giphy\.com$/.test(host) || host === 'i.giphy.com' || host === 'commons.wikimedia.org' || host === 'upload.wikimedia.org'
+      const allowedHost = /^media\d*\.giphy\.com$/.test(host) || host === 'i.giphy.com' || host === 'commons.wikimedia.org' || host === 'upload.wikimedia.org'
       if (parsed.protocol !== 'https:' || !allowedHost || !/\.gif$/i.test(parsed.pathname)) {
-        throw new Error('Нужна HTTPS-ссылка на GIF из Tenor, Giphy или Wikimedia Commons.')
+        throw new Error('Нужна HTTPS-ссылка на GIF из GIPHY или Wikimedia Commons.')
       }
       const { error: insertError } = await db().from('messages').insert({
         conversation_id: activeConversation,
@@ -414,6 +549,79 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   }, [gifSearch, gifCategory])
 
   useEffect(() => {
+    if (showGifPicker) return
+    setGiphyItems([])
+    setGiphyError('')
+    setGiphyOffset(0)
+  }, [showGifPicker])
+
+  useEffect(() => {
+    if (!showGifPicker || gifProvider !== 'giphy') return
+    const apiKey = import.meta.env.VITE_GIPHY_API_KEY?.trim()
+    if (!apiKey) {
+      setGiphyItems([])
+      setGiphyHasMore(false)
+      setGiphyLoading(false)
+      setGiphyError('Не настроен VITE_GIPHY_API_KEY. Добавь API-ключ GIPHY в GitHub Actions → Variables и пересобери сайт.')
+      return
+    }
+
+    const controller = new AbortController()
+    const presetQuery = GIPHY_QUICK_CATEGORIES.find(category => category.label === giphyCategory)?.query || ''
+    const query = gifSearch.trim() || presetQuery
+    const timer = window.setTimeout(async () => {
+      setGiphyLoading(true)
+      setGiphyError('')
+      try {
+        const endpoint = query ? 'search' : 'trending'
+        const requestUrl = new URL(`https://api.giphy.com/v1/gifs/${endpoint}`)
+        requestUrl.searchParams.set('api_key', apiKey)
+        requestUrl.searchParams.set('limit', '24')
+        requestUrl.searchParams.set('offset', String(giphyOffset))
+        requestUrl.searchParams.set('rating', 'g')
+        requestUrl.searchParams.set('bundle', 'messaging_non_clips')
+        if (query) {
+          requestUrl.searchParams.set('q', query)
+          requestUrl.searchParams.set('lang', 'ru')
+        }
+        const response = await fetch(requestUrl.toString(), { signal: controller.signal, cache: 'no-store' })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(payload?.meta?.msg || `GIPHY API вернул ошибку ${response.status}.`)
+        const entries: GiphyApiItem[] = Array.isArray(payload?.data) ? payload.data : []
+        const results: GiphyGif[] = entries.flatMap((entry, index) => {
+          const fullUrl = entry.images?.downsized_medium?.url || entry.images?.downsized?.url || entry.images?.original?.url || entry.images?.fixed_height?.url
+          const previewUrl = entry.images?.fixed_height_small?.url || entry.images?.downsized_small?.url || entry.images?.fixed_height?.url || fullUrl
+          if (!entry.id || !fullUrl || !previewUrl) return []
+          return [{
+            id: entry.id,
+            title: entry.title?.trim() || `GIF ${giphyOffset + index + 1}`,
+            url: fullUrl,
+            previewUrl,
+            userName: entry.user?.display_name || entry.user?.username || 'GIPHY creator',
+            sourceUrl: entry.url || 'https://giphy.com',
+            analytics: entry.analytics,
+          }]
+        })
+        setGiphyItems(current => giphyOffset === 0 ? results : [...current, ...results])
+        const total = Number(payload?.pagination?.total_count || 0)
+        setGiphyHasMore(giphyOffset + results.length < total && results.length > 0)
+      } catch (apiError) {
+        if (apiError instanceof Error && apiError.name === 'AbortError') return
+        setGiphyError(err(apiError))
+        if (giphyOffset === 0) setGiphyItems([])
+        setGiphyHasMore(false)
+      } finally {
+        setGiphyLoading(false)
+      }
+    }, gifSearch.trim() ? 500 : 0)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [showGifPicker, gifProvider, gifSearch, giphyCategory, giphyOffset])
+
+  useEffect(() => {
     if (!showGifPicker) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setShowGifPicker(false)
@@ -461,18 +669,30 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
                         </div>
                         <button type="button" className="chat-gif-close" onClick={() => setShowGifPicker(false)} aria-label="Закрыть GIF" title="Закрыть"><X size={19}/></button>
                       </div>
-                      <input type="search" value={gifSearch} onChange={e => setGifSearch(e.target.value)} placeholder="Поиск GIF…" aria-label="Поиск GIF"/>
+                      <div className="chat-gif-provider-tabs" role="tablist" aria-label="Источник GIF">
+                        <button type="button" role="tab" aria-selected={gifProvider === 'giphy'} className={gifProvider === 'giphy' ? 'active' : ''} onClick={() => { setGifProvider('giphy'); setGifSearch(''); setGiphyCategory('Популярное'); setGiphyOffset(0); setGiphyItems([]) }}>GIPHY</button>
+                        <button type="button" role="tab" aria-selected={gifProvider === 'library'} className={gifProvider === 'library' ? 'active' : ''} onClick={() => { setGifProvider('library'); setGifSearch('') }}>Подборка</button>
+                      </div>
+                      <input type="search" value={gifSearch} maxLength={50} onChange={e => { setGifSearch(e.target.value); setGiphyCategory('Поиск'); setGiphyOffset(0); setGiphyItems([]); setGiphyError('') }} onKeyDown={e => { if (e.key === 'Enter') rememberRecentGifSearch(gifSearch) }} placeholder={gifProvider === 'giphy' ? 'Найти GIF в GIPHY…' : 'Поиск в подборке…'} aria-label="Поиск GIF"/>
                     </div>
-                    <div className="chat-gif-categories">{CHAT_GIF_CATEGORIES.map(category => <button type="button" key={category} className={gifCategory === category ? 'active' : ''} onClick={() => setGifCategory(category)}>{category}</button>)}</div>
-                    <div className="chat-gif-grid">{visibleChatGifs.map(gif => <article className="chat-gif-tile" key={gif.id}><button type="button" className="chat-gif-send" onClick={() => void sendCatalogGif(gif)} disabled={messageUploading} title={`Отправить GIF: ${gif.title}`}><img src={gif.url} alt={gif.title} loading="lazy" referrerPolicy="no-referrer"/><strong>{gif.title}</strong></button><a href={gif.sourceUrl} target="_blank" rel="noreferrer">{gif.attribution} · {gif.license}</a></article>)}{visibleChatGifs.length === 0 && <p className="chat-gif-empty">Ничего не найдено. Попробуй другое слово.</p>}</div>
-                    <details className="chat-gif-manual"><summary>Добавить свою GIF-ссылку</summary><form onSubmit={sendGif}><input type="url" value={gifUrl} onChange={e => setGifUrl(e.target.value)} placeholder="HTTPS-ссылка на GIF из Tenor, Giphy или Commons" required/><button type="submit" disabled={!gifUrl.trim() || messageUploading}>Отправить ссылку</button></form></details>
-                    <small className="chat-gif-credit">Подборка с Wikimedia Commons. Открывай ссылку под GIF, чтобы посмотреть автора и условия лицензии.</small>
+                    {gifProvider === 'giphy' ? <>
+                      <div className="chat-gif-categories">{GIPHY_QUICK_CATEGORIES.map(category => <button type="button" key={category.label} className={giphyCategory === category.label ? 'active' : ''} onClick={() => { setGifSearch(''); setGiphyCategory(category.label); setGiphyOffset(0); setGiphyItems([]); setGiphyError('') }}>{category.label}</button>)}</div>
+                      {recentGifSearches.length > 0 && <div className="chat-gif-recents"><span>Недавние запросы</span>{recentGifSearches.map(term => <button type="button" key={term} onClick={() => { setGifSearch(term); setGiphyCategory('Поиск'); setGiphyOffset(0); setGiphyItems([]); setGiphyError('') }}>{term}</button>)}</div>}
+                      <div className="chat-gif-grid">{giphyItems.map(gif => <article className="chat-gif-tile giphy-gif-tile" key={gif.id}><button type="button" className="chat-gif-send" onClick={() => { pingGiphyAnalytics(gif.analytics?.onclick?.url); void sendGiphyGif(gif) }} disabled={messageUploading} title="Отправить GIF"><img src={gif.previewUrl} alt={gif.title} loading="lazy" referrerPolicy="no-referrer" onLoad={() => { if (!giphyOnloadTrackedRef.current.has(gif.id)) { giphyOnloadTrackedRef.current.add(gif.id); pingGiphyAnalytics(gif.analytics?.onload?.url) } }}/><strong>{gif.title}</strong></button><a href={gif.sourceUrl} target="_blank" rel="noreferrer">{gif.userName} · GIPHY</a></article>)}{giphyLoading && <p className="chat-gif-status">Загружаю GIF…</p>}{giphyError && <p className="chat-gif-empty">{giphyError} {!import.meta.env.VITE_GIPHY_API_KEY && <a href="https://developers.giphy.com/dashboard/" target="_blank" rel="noreferrer">Получить ключ GIPHY</a>}</p>}{!giphyLoading && !giphyError && giphyItems.length === 0 && <p className="chat-gif-empty">Ничего не найдено. Попробуй другой запрос.</p>}</div>
+                      {giphyHasMore && <button type="button" className="chat-gif-load-more" onClick={() => setGiphyOffset(value => value + 24)} disabled={giphyLoading}>Показать ещё</button>}
+                      <a className="giphy-powered" href="https://giphy.com/" target="_blank" rel="noreferrer"><span className="giphy-mark">GIPHY</span><strong>Powered by GIPHY</strong></a>
+                    </> : <>
+                      <div className="chat-gif-categories">{CHAT_GIF_CATEGORIES.map(category => <button type="button" key={category} className={gifCategory === category ? 'active' : ''} onClick={() => setGifCategory(category)}>{category}</button>)}</div>
+                      <div className="chat-gif-grid">{visibleChatGifs.map(gif => <article className="chat-gif-tile" key={gif.id}><button type="button" className="chat-gif-send" onClick={() => void sendCatalogGif(gif)} disabled={messageUploading} title={`Отправить GIF: ${gif.title}`}><img src={gif.url} alt={gif.title} loading="lazy" referrerPolicy="no-referrer"/><strong>{gif.title}</strong></button><a href={gif.sourceUrl} target="_blank" rel="noreferrer">{gif.attribution} · {gif.license}</a></article>)}{visibleChatGifs.length === 0 && <p className="chat-gif-empty">Ничего не найдено. Попробуй другое слово.</p>}</div>
+                      <small className="chat-gif-credit">Подборка с Wikimedia Commons. Открывай ссылку под GIF, чтобы посмотреть автора и условия лицензии.</small>
+                    </>}
+                    <details className="chat-gif-manual"><summary>Добавить свою GIF-ссылку</summary><form onSubmit={sendGif}><input type="url" value={gifUrl} onChange={e => setGifUrl(e.target.value)} placeholder="HTTPS-ссылка на GIF из GIPHY или Commons" required/><button type="submit" disabled={!gifUrl.trim() || messageUploading}>Отправить ссылку</button></form></details>
                   </div>
                 </>}
                 <form className="chat-composer" onSubmit={sendMessage}>
                   <label className="chat-tool-button" title="Прикрепить фото или GIF"><ImagePlus size={18}/><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => { setMessageImage(e.target.files?.[0] || null); e.currentTarget.value = ''; setShowGifPicker(false); setShowStickerPicker(false) }}/></label>
                   <button type="button" className={showStickerPicker ? 'chat-tool-button active' : 'chat-tool-button'} onClick={() => { setShowStickerPicker(value => !value); setShowGifPicker(false) }} title="Стикеры"><Sticker size={18}/></button>
-                  <button type="button" className={showGifPicker ? 'chat-tool-button active chat-gif-button' : 'chat-tool-button chat-gif-button'} onClick={() => { setShowGifPicker(value => !value); setShowStickerPicker(false) }} title="GIF">GIF</button>
+                  <button type="button" className={showGifPicker ? 'chat-tool-button active chat-gif-button' : 'chat-tool-button chat-gif-button'} onClick={() => { setShowGifPicker(value => !value); setShowStickerPicker(false); setGifProvider('giphy'); setGiphyOffset(0) }} title="GIF">GIF</button>
                   <input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/>
                   <button className="chat-send-button" disabled={(!messageText.trim() && !messageImage) || messageUploading}>{messageUploading ? '…' : <Send size={17}/>}</button>
                 </form>

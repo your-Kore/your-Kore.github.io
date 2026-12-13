@@ -1990,3 +1990,172 @@ img, video { max-width: 100%; }
     max-height: calc(100dvh - max(9px, env(safe-area-inset-top)) - 78px - env(safe-area-inset-bottom)) !important;
   }
 }
+
+
+/* GIPHY provider tabs, recent search chips and attribution. */
+.chat-gif-provider-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(5, 10, 19, .45);
+}
+.chat-gif-provider-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #9eabc1;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.chat-gif-provider-tabs button.active {
+  border-color: rgba(155, 139, 255, .42);
+  background: rgba(145, 126, 244, .20);
+  color: #f0edff;
+}
+.chat-gif-recents {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0 1px 3px;
+  scrollbar-width: thin;
+}
+.chat-gif-recents > span {
+  flex: 0 0 auto;
+  color: #7f8da5;
+  font-size: 9px;
+  font-weight: 700;
+}
+.chat-gif-recents button {
+  flex: 0 0 auto;
+  min-height: 25px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255,255,255,.035);
+  color: #aeb9ce;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.chat-gif-status {
+  grid-column: 1 / -1;
+  margin: 8px;
+  color: #aeb9ce;
+  font-size: 11px;
+  text-align: center;
+}
+.chat-gif-load-more {
+  flex: 0 0 auto;
+  align-self: center;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 1px solid rgba(155,139,255,.36);
+  border-radius: 999px;
+  background: rgba(145,126,244,.14);
+  color: #e5ddff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.chat-gif-load-more:disabled { opacity: .5; cursor: wait; }
+.giphy-powered {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 24px;
+  color: #cbd4e5;
+  font-size: 10px;
+  text-decoration: none;
+}
+.giphy-powered:hover { color: #fff; }
+.giphy-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+  border: 1px solid rgba(255,255,255,.24);
+  border-radius: 4px;
+  background: #111827;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .06em;
+}
+.giphy-gif-tile .chat-gif-send img { object-fit: cover; }
+.giphy-gif-tile > a { font-size: 9px; }
+.chat-gif-picker a:focus-visible,
+.chat-gif-provider-tabs button:focus-visible,
+.chat-gif-recents button:focus-visible,
+.chat-gif-load-more:focus-visible {
+  outline: 2px solid #9c8bff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .chat-gif-provider-tabs button { min-height: 39px; font-size: 12px; }
+  .chat-gif-recents { gap: 7px; }
+  .chat-gif-recents > span { font-size: 10px; }
+  .chat-gif-recents button { min-height: 30px; font-size: 10px; }
+  .giphy-powered { min-height: 28px; font-size: 11px; }
+  .giphy-mark { font-size: 11px; }
+  .chat-gif-load-more { min-height: 38px; font-size: 11px; }
+}
+
+
+/* Final GIPHY layout override: provider/source controls stay in their own rows. */
+.chat-gif-picker > .chat-gif-provider-tabs {
+  display: flex !important;
+  flex: 0 0 auto;
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+.chat-gif-picker > .chat-gif-recents {
+  display: flex !important;
+  flex: 0 0 auto;
+  flex-direction: row;
+  grid-column: 1 / -1;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+}
+.chat-gif-picker > .chat-gif-load-more,
+.chat-gif-picker > .giphy-powered {
+  grid-column: 1 / -1;
+}
+@media (max-width: 720px) {
+  .chat-gif-picker > .chat-gif-provider-tabs,
+  .chat-gif-picker > .chat-gif-recents {
+    width: 100%;
+    max-width: 100%;
+  }
+  .chat-gif-picker > .chat-gif-provider-tabs button {
+    width: auto !important;
+    min-width: 0;
+  }
+  .chat-gif-picker > .chat-gif-grid {
+    flex: 1 1 0;
+    min-height: 120px;
+  }
+}
