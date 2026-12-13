@@ -1,0 +1,23 @@
+KORE — MEDIA & MOTION UPDATE
+
+1) Распакуй содержимое архива в корневую папку проекта (там, где package.json).
+2) Сохрани свой .env.local — он не входит в этот архив.
+3) Примени миграцию Supabase:
+   npx.cmd supabase db push --remote
+4) Проверь:
+   npm.cmd run typecheck
+   npm.cmd run build
+   npm.cmd run dev
+5) Опубликуй:
+   git add .
+   git commit -m "Add chat media, stickers and smooth animations"
+   git push origin main
+
+Добавлены:
+- плавные анимации по всему интерфейсу, с поддержкой prefers-reduced-motion;
+- отправка фото и GIF-файлов (до 15 МБ);
+- встроенные стикеры;
+- GIF по прямой HTTPS-ссылке с Tenor/Giphy;
+- закрытое хранилище Supabase chat-media с доступом только участникам чата.
+
+Подробности: docs/media-messages-and-motion.md

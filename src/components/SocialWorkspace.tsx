@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock, SmilePlus, BellRing, Smartphone } from 'lucide-react'
+import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock, SmilePlus, BellRing, Smartphone, Sticker } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import type { ProfileRow } from '@/types/database'
 
@@ -19,6 +19,7 @@ const err = (e: unknown) => {
 }
 const time = (value: string) => new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const MESSAGE_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
+const MESSAGE_STICKERS = ['🥹', '😎', '😂', '😍', '🤗', '😭', '🎉', '💖', '🔥', '👏', '🫶', '✨', '🐱', '🐸', '🌸', '🍓']
 
 function Avatar({ profile, size = 38 }: { profile?: ProfileRow | null; size?: number }) {
   const [url, setUrl] = useState('')
@@ -35,6 +36,11 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   const [activeConversation, setActiveConversation] = useState<string>('')
   const [messages, setMessages] = useState<any[]>([])
   const [messageText, setMessageText] = useState('')
+  const [messageImage, setMessageImage] = useState<File | null>(null)
+  const [messageUploading, setMessageUploading] = useState(false)
+  const [showStickerPicker, setShowStickerPicker] = useState(false)
+  const [showGifPicker, setShowGifPicker] = useState(false)
+  const [gifUrl, setGifUrl] = useState('')
   const [reactionFor, setReactionFor] = useState<string>('')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState('')
@@ -192,7 +198,95 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
       setBusy(false)
     }
   }
-  async function sendMessage(e: FormEvent) { e.preventDefault(); if (!messageText.trim() || !activeConversation) return; const body = messageText.trim(); setMessageText(''); const { error: e2 } = await db().from('messages').insert({ conversation_id: activeConversation, sender_id: user.id, body }); if (e2) { setError(err(e2)); setMessageText(body) } else await loadMessages(activeConversation) }
+  async function sendMessage(e: FormEvent) {
+    e.preventDefault()
+    const body = messageText.trim()
+    if ((!body && !messageImage) || !activeConversation || messageUploading) return
+    setMessageUploading(true)
+    setError('')
+    let mediaPath: string | null = null
+    try {
+      let messageType: 'text' | 'image' | 'gif' = 'text'
+      if (messageImage) {
+        const accepted = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+        if (!accepted.includes(messageImage.type)) throw new Error('Можно отправлять JPG, PNG, WebP или GIF.')
+        if (messageImage.size > 15 * 1024 * 1024) throw new Error('Размер изображения или GIF не должен превышать 15 МБ.')
+        messageType = messageImage.type === 'image/gif' ? 'gif' : 'image'
+        const extension = messageImage.type === 'image/jpeg' ? 'jpg' : messageImage.type.split('/')[1]
+        mediaPath = `${activeConversation}/${user.id}/${crypto.randomUUID()}.${extension}`
+        const { error: uploadError } = await supabase!.storage.from('chat-media').upload(mediaPath, messageImage, {
+          contentType: messageImage.type,
+          upsert: false,
+        })
+        if (uploadError) throw uploadError
+      }
+
+      const { error: insertError } = await db().from('messages').insert({
+        conversation_id: activeConversation,
+        sender_id: user.id,
+        body,
+        message_type: messageType,
+        media_path: mediaPath,
+      })
+      if (insertError) {
+        if (mediaPath) await supabase!.storage.from('chat-media').remove([mediaPath])
+        throw insertError
+      }
+      setMessageText('')
+      setMessageImage(null)
+      setShowStickerPicker(false)
+      setShowGifPicker(false)
+      await loadMessages(activeConversation)
+    } catch (sendError) {
+      setError(err(sendError))
+    } finally {
+      setMessageUploading(false)
+    }
+  }
+
+  async function sendSticker(sticker: string) {
+    if (!activeConversation || messageUploading) return
+    setError('')
+    const { error: insertError } = await db().from('messages').insert({
+      conversation_id: activeConversation,
+      sender_id: user.id,
+      body: '',
+      message_type: 'sticker',
+      sticker_code: sticker,
+    })
+    if (insertError) setError(err(insertError))
+    else {
+      setShowStickerPicker(false)
+      await loadMessages(activeConversation)
+    }
+  }
+
+  async function sendGif(e: FormEvent) {
+    e.preventDefault()
+    if (!activeConversation || messageUploading) return
+    try {
+      const parsed = new URL(gifUrl.trim())
+      const host = parsed.hostname.toLowerCase()
+      const allowedHost = /^media\d*\.tenor\.com$/.test(host) || /^media\d*\.giphy\.com$/.test(host) || host === 'i.giphy.com'
+      if (parsed.protocol !== 'https:' || !allowedHost || !/\.gif$/i.test(parsed.pathname)) {
+        throw new Error('Вставь прямую HTTPS-ссылку на GIF с media.tenor.com или media.giphy.com.')
+      }
+      const { error: insertError } = await db().from('messages').insert({
+        conversation_id: activeConversation,
+        sender_id: user.id,
+        body: messageText.trim(),
+        message_type: 'gif',
+        media_url: parsed.toString(),
+      })
+      if (insertError) throw insertError
+      setMessageText('')
+      setGifUrl('')
+      setShowGifPicker(false)
+      await loadMessages(activeConversation)
+    } catch (gifError) {
+      setError(err(gifError))
+    }
+  }
   async function toggleMessageReaction(messageId: string, emoji: string) {
     const message = messages.find(item => item.id === messageId)
     const existing = (message?.reactions || []).find((reaction: MessageReaction) => reaction.user_id === user.id) as MessageReaction | undefined
@@ -241,7 +335,18 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     {error && <div className="social-alert"><span>{error}</span><button onClick={() => setError('')}><X size={15}/></button></div>}
     {area === 'home' || area === 'profile' ? <div className="social-feed">{area === 'home' && <section className="home-welcome"><div className="home-welcome-copy"><span>РАДЫ ТЕБЯ ВИДЕТЬ, {profile.display_name.toUpperCase()}</span><h2>Твоя лента.<br/><em>Твои люди.</em></h2><p>Делись тем, что важно, открывай новые знакомства и оставайся на связи.</p><button className="home-welcome-action" onClick={() => setShowCompose(true)}><Plus size={16}/> Создать публикацию</button></div><div className="home-welcome-mark" aria-hidden="true"><span>K</span><i/><b/></div></section>}{area === 'profile' && <div className="social-own-profile"><Avatar profile={profile} size={64}/><div><h2>{profile.display_name}</h2><span>@{profile.username}</span><p>{profile.bio || 'Пока ничего не рассказал о себе.'}</p><small>{profile.visibility === 'public' ? 'Публичный профиль' : 'Приватный профиль'}</small></div><button className="social-secondary" onClick={onEdit}>Изменить профиль</button></div>}{area === 'home' && <form className="social-composer" onSubmit={createPost}><Avatar profile={profile}/><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём думаешь?" maxLength={3000}/><button className="social-send" disabled={!draft.trim() || busy}><Send size={16}/></button></form>}{visiblePosts.length === 0 && <div className="social-empty"><SparklesFallback/><h3>{area === 'profile' ? 'Пока нет публикаций' : 'Лента пока пуста'}</h3><p>{area === 'profile' ? 'Твои публикации появятся здесь.' : 'Подпишись на интересных людей или создай первую публикацию.'}</p><button className="social-secondary" onClick={() => area === 'profile' ? setShowCompose(true) : onAreaChange('explore')}>{area === 'profile' ? 'Создать публикацию' : 'Найти людей'}</button></div>}{visiblePosts.map(post => <article className="social-post" key={post.id}><div className="social-post-head"><Avatar profile={post.profiles}/><div className="social-author"><strong>{post.profiles.display_name}</strong><span>@{post.profiles.username} · {time(post.created_at)}</span></div><button className="social-more" title="Пожаловаться" onClick={() => void report('post', post.id)}><MoreHorizontal size={19}/></button>{post.author_id === user.id && <button className="social-more" title="Удалить" onClick={() => void deletePost(post)}><Trash2 size={16}/></button>}</div>{post.body && <p className="social-post-body">{post.body}</p>}{post.image_path && <SocialPostImage path={post.image_path}/>}<div className="social-post-actions"><button className={post.likes?.some(x => x.user_id === user.id) ? 'liked' : ''} onClick={() => void toggleLike(post)}><Heart size={17}/>{post.likes?.length || 0}</button><button onClick={() => setCommentOpen(commentOpen === post.id ? '' : post.id)}><MessageCircle size={17}/>{post.comments?.length || 0}</button><button onClick={() => void report('post', post.id)}><ShieldAlert size={16}/>Пожаловаться</button></div>{commentOpen === post.id && <div className="social-comments">{post.comments?.map(c => <div className="social-comment" key={c.id}><Avatar profile={c.profiles} size={28}/><div><strong>{c.profiles.display_name}</strong><p>{c.body}</p></div></div>)}<form onSubmit={e => { e.preventDefault(); void addComment(post.id) }}><input value={commentDraft[post.id] || ''} onChange={e => setCommentDraft(v => ({ ...v, [post.id]: e.target.value }))} placeholder="Написать комментарий…" maxLength={1000}/><button disabled={!commentDraft[post.id]?.trim()}><Send size={15}/></button></form></div>}</article>)}</div> : null}
     {area === 'explore' && <section className="social-section"><div className="explore-toolbar"><div><h2>Люди Kore</h2><p>Находи знакомых, начинай личные переписки и собирай друзей в группы.</p></div><button className="social-create" onClick={() => setShowGroupCreate(true)} disabled={busy}><Users size={16}/> Создать группу</button></div><div className="social-search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void searchPeople() } }} placeholder="Найти людей по имени или @username"/><button onClick={() => void searchPeople()} disabled={peopleLoading}>{peopleLoading ? 'Ищем…' : 'Найти'}</button></div><div className="social-search"><Search size={17}/><input value={postQuery} onChange={e => setPostQuery(e.target.value)} placeholder="Найти публикации по тексту"/></div>{postQuery.trim() && <div className="social-search-results">{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).map(p => <article key={p.id}><strong>{p.profiles.display_name} · @{p.profiles.username}</strong><p>{p.body}</p><small>{time(p.created_at)}</small></article>)}{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).length === 0 && <p>Публикаций с таким текстом пока нет.</p>}</div>}<div className="social-people">{people.map(p => <article className="social-person" key={p.id}><Avatar profile={p} size={44}/><div className="social-person-info"><strong>{p.display_name}</strong><span>@{p.username}</span><p>{p.bio || 'Участник Kore'}</p></div><div className="social-person-actions"><button className="social-message-action" onClick={() => void startDirectChat(p)} disabled={busy}><MessageCircle size={15}/> Написать</button><button className={p.followed ? 'social-secondary' : 'social-follow'} onClick={() => void follow(p)}>{p.followed ? 'Вы подписаны' : <><UserPlus size={15}/> Подписаться</>}</button></div><button className="social-more" title="Заблокировать" onClick={() => void block(p.id)}><Lock size={15}/></button></article>)}{people.length === 0 && <div className="social-empty"><Users size={24}/><h3>Пока никого не найдено</h3><p>Попробуй изменить поисковый запрос.</p></div>}</div></section>}
-    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong><p>{m.body}</p><small>{time(m.created_at)}</small><div className="message-reaction-row">{Object.entries((m.reactions || []).reduce((counts: Record<string, number>, reaction: MessageReaction) => { counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1; return counts }, {})).map(([emoji, count]) => <button type="button" key={emoji} className={(m.reactions || []).some((reaction: MessageReaction) => reaction.user_id === user.id && reaction.emoji === emoji) ? 'message-reaction-chip active' : 'message-reaction-chip'} onClick={() => void toggleMessageReaction(m.id, emoji)}>{emoji}<span>{count as number}</span></button>)}<button type="button" className="message-add-reaction" onClick={() => setReactionFor(reactionFor === m.id ? '' : m.id)} aria-label="Добавить реакцию"><SmilePlus size={14}/></button></div>{reactionFor === m.id && <div className="message-reaction-picker">{MESSAGE_REACTIONS.map(emoji => <button type="button" key={emoji} onClick={() => void toggleMessageReaction(m.id, emoji)} aria-label={`Поставить реакцию ${emoji}`}>{emoji}</button>)}</div>}</div>)}</div><form onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/><button disabled={!messageText.trim()}><Send size={17}/></button></form></> : <div className="social-empty"><MessageCircle size={25}/><h3>Выбери диалог</h3><p>Начни новый разговор по username участника.</p></div>}</div></section>}
+    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong>{m.message_type === 'sticker' && <div className="chat-sticker" role="img" aria-label="Стикер">{m.sticker_code || '✨'}</div>}{m.media_path && <ChatMedia path={m.media_path} animated={m.message_type === 'gif'}/>}{m.media_url && <img className="chat-media chat-media-gif" src={m.media_url} alt="GIF" loading="lazy" referrerPolicy="no-referrer"/>}{m.body && <p>{m.body}</p>}<small>{time(m.created_at)}</small><div className="message-reaction-row">{Object.entries((m.reactions || []).reduce((counts: Record<string, number>, reaction: MessageReaction) => { counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1; return counts }, {})).map(([emoji, count]) => <button type="button" key={emoji} className={(m.reactions || []).some((reaction: MessageReaction) => reaction.user_id === user.id && reaction.emoji === emoji) ? 'message-reaction-chip active' : 'message-reaction-chip'} onClick={() => void toggleMessageReaction(m.id, emoji)}>{emoji}<span>{count as number}</span></button>)}<button type="button" className="message-add-reaction" onClick={() => setReactionFor(reactionFor === m.id ? '' : m.id)} aria-label="Добавить реакцию"><SmilePlus size={14}/></button></div>{reactionFor === m.id && <div className="message-reaction-picker">{MESSAGE_REACTIONS.map(emoji => <button type="button" key={emoji} onClick={() => void toggleMessageReaction(m.id, emoji)} aria-label={`Поставить реакцию ${emoji}`}>{emoji}</button>)}</div>}</div>)}</div><div className="chat-compose-area">
+                {messageImage && <div className="chat-attachment-preview"><ImagePlus size={15}/><span>{messageImage.name}</span><button type="button" onClick={() => setMessageImage(null)} aria-label="Убрать вложение"><X size={14}/></button></div>}
+                {showStickerPicker && <div className="chat-sticker-picker" aria-label="Выбрать стикер">{MESSAGE_STICKERS.map(sticker => <button type="button" key={sticker} onClick={() => void sendSticker(sticker)} aria-label={`Отправить стикер ${sticker}`}>{sticker}</button>)}</div>}
+                {showGifPicker && <form className="chat-gif-picker" onSubmit={sendGif}><div><strong>Отправить GIF</strong><small>Вставь прямую ссылку на GIF из Tenor или Giphy (.gif).</small></div><input type="url" value={gifUrl} onChange={e => setGifUrl(e.target.value)} placeholder="https://media.tenor.com/…/image.gif" required/><button type="submit" disabled={!gifUrl.trim() || messageUploading}>Отправить GIF</button></form>}
+                <form className="chat-composer" onSubmit={sendMessage}>
+                  <label className="chat-tool-button" title="Прикрепить фото или GIF"><ImagePlus size={18}/><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => { setMessageImage(e.target.files?.[0] || null); e.currentTarget.value = ''; setShowGifPicker(false); setShowStickerPicker(false) }}/></label>
+                  <button type="button" className={showStickerPicker ? 'chat-tool-button active' : 'chat-tool-button'} onClick={() => { setShowStickerPicker(value => !value); setShowGifPicker(false) }} title="Стикеры"><Sticker size={18}/></button>
+                  <button type="button" className={showGifPicker ? 'chat-tool-button active chat-gif-button' : 'chat-tool-button chat-gif-button'} onClick={() => { setShowGifPicker(value => !value); setShowStickerPicker(false) }} title="GIF">GIF</button>
+                  <input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/>
+                  <button className="chat-send-button" disabled={(!messageText.trim() && !messageImage) || messageUploading}>{messageUploading ? '…' : <Send size={17}/>}</button>
+                </form>
+              </div></> : <div className="social-empty"><MessageCircle size={25}/><h3>Выбери диалог</h3><p>Начни новый разговор по username участника.</p></div>}</div></section>}
     {area === 'notifications' && <section className="social-section"><div className="social-section-title"><p>События, связанные с твоим аккаунтом.</p><button className="social-secondary" onClick={() => void markAllRead()}>Отметить всё прочитанным</button></div>{notices.map(n => <article className={`social-notice${n.read_at ? '' : ' unread'}`} key={n.id}><Avatar profile={n.actor} size={40}/><div><strong>{n.actor?.display_name || 'Участник Kore'}</strong><p>{({ follow: 'подписался на тебя', like: 'оценил твою публикацию', comment: 'прокомментировал публикацию', message: 'отправил тебе сообщение', message_reaction: 'отреагировал на твоё сообщение' } as Record<string,string>)[n.kind] || 'новое событие'}</p><small>{time(n.created_at)}</small></div></article>)}{notices.length === 0 && <div className="social-empty"><Bell size={24}/><h3>Пока тихо</h3><p>Здесь появятся уведомления о взаимодействиях.</p></div>}</section>}
     {area === 'settings' && <section className="social-section"><div className="social-own-profile"><Avatar profile={profile} size={54}/><div><h2>Настройки аккаунта</h2><span>@{profile.username}</span><p>Роль: {myRole}</p></div><button className="social-secondary" onClick={onEdit}>Профиль</button></div><PushSettings userId={user.id}/><div className="social-settings-row"><div><strong>Безопасность и жалобы</strong><p>Заблокированные аккаунты управляются через систему блокировок.</p></div></div>{['moderator','admin'].includes(myRole) && <Moderation userId={user.id}/>}</section>}
     {showCompose && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowCompose(false) }}><section className="edit-modal"><div className="modal-head"><div><div className="eyebrow">SHARE A THOUGHT</div><h2>Новая публикация</h2></div><button className="icon-button" onClick={() => setShowCompose(false)}><X size={18}/></button></div><form className="edit-form" onSubmit={createPost}><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём хочешь рассказать?" rows={6} maxLength={3000}/><small>{draft.length}/3000</small><label className="upload-avatar"><ImagePlus size={15}/> {postImage ? postImage.name : 'Добавить фото'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => setPostImage(e.target.files?.[0] || null)}/></label>{postImage && <button type="button" className="social-secondary" onClick={() => setPostImage(null)}>Убрать фото</button>}<button className="primary-button full" disabled={!draft.trim() || busy}>{busy ? 'Публикуем…' : 'Опубликовать'} <Send size={16}/></button></form></section></div>}
@@ -365,6 +470,26 @@ function PushSettings({ userId }: { userId: string }) {
       {status && <p className="push-settings-feedback" role="status">{status}</p>}
     </div>
   </section>
+}
+
+function ChatMedia({ path, animated = false }: { path: string; animated?: boolean }) {
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    if (!supabase) return () => { live = false }
+    supabase.storage.from('chat-media').createSignedUrl(path, 1800).then(({ data, error }) => {
+      if (live) {
+        setUrl(error ? '' : data?.signedUrl || '')
+        setFailed(Boolean(error))
+      }
+    })
+    return () => { live = false }
+  }, [path])
+  if (failed) return <div className="chat-media-failed">Не удалось загрузить вложение</div>
+  if (!url) return <div className="chat-media-loading">Загружаем вложение…</div>
+  return <img className={`chat-media${animated ? ' chat-media-gif' : ''}`} src={url} alt={animated ? 'GIF' : 'Фотография'} loading="lazy"/>
 }
 
 function SocialPostImage({ path }: { path: string }) { const [url,setUrl]=useState(''); useEffect(()=>{let live=true; supabase!.storage.from('post-media').createSignedUrl(path,1800).then(({data}:any)=>{if(live)setUrl(data?.signedUrl||'')});return()=>{live=false}},[path]); return url ? <img className="social-post-image" src={url} alt="Изображение публикации"/> : null }

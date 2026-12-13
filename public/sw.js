@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kore-shell-v2'
+const CACHE_NAME = 'kore-shell-v3'
 const APP_SHELL = ['./', './manifest.webmanifest', './icons/kore.svg', './icons/kore-192.png', './icons/kore-512.png']
 
 self.addEventListener('install', (event) => {
