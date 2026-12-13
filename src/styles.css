@@ -893,3 +893,31 @@ img, video { max-width: 100%; }
   .social-post-actions button { padding: 0 6px; }
   .social-person-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+
+/* Message reactions and installed-app push preferences */
+.message-reaction-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; }
+.message-reaction-chip, .message-add-reaction { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 27px; padding: 3px 8px; border: 1px solid rgba(173,184,218,.17); border-radius: 999px; background: rgba(255,255,255,.045); color: #e7e9f4; font-size: 13px; cursor: pointer; }
+.message-reaction-chip span { color: #aeb8cc; font-size: 11px; }
+.message-reaction-chip.active { border-color: rgba(156,139,255,.58); background: rgba(156,139,255,.17); }
+.message-add-reaction { width: 28px; padding: 0; color: #9daac0; }
+.message-add-reaction:hover, .message-reaction-chip:hover { border-color: rgba(156,139,255,.45); background: rgba(156,139,255,.12); }
+.message-reaction-picker { display: flex; flex-wrap: wrap; gap: 5px; width: fit-content; max-width: 100%; margin-top: 7px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 13px; background: #161d2c; box-shadow: 0 10px 24px rgba(0,0,0,.24); }
+.message-reaction-picker button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; font-size: 19px; cursor: pointer; }
+.message-reaction-picker button:hover { background: rgba(156,139,255,.16); }
+.push-settings-card { display: flex; gap: 15px; padding: 19px; border: 1px solid rgba(156,139,255,.19); border-radius: 18px; background: linear-gradient(135deg, rgba(42,48,80,.36), rgba(17,25,39,.96) 58%); }
+.push-settings-icon { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; border: 1px solid rgba(156,139,255,.24); border-radius: 14px; background: rgba(156,139,255,.12); color: #b7aaff; }
+.push-settings-content { min-width: 0; flex: 1; }
+.push-settings-content h3 { margin: 6px 0; color: #eef0f7; font-size: 16px; }
+.push-settings-content>p { margin: 7px 0 12px; color: #9eabc0; font-size: 12px; line-height: 1.65; }
+.push-settings-content .push-settings-status { color: #c5cce0; }
+.push-settings-content .push-settings-feedback { margin: 10px 0 0; color: #9ee2cf; }
+.push-install-hint { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; padding: 11px 12px; border: 1px solid rgba(121,186,255,.16); border-radius: 12px; background: rgba(121,186,255,.06); color: #aebbd0; font-size: 12px; line-height: 1.55; }
+.push-install-hint svg { flex: 0 0 auto; margin-top: 1px; color: #9fcaff; }
+@media (max-width: 600px) {
+  .push-settings-card { gap: 11px; padding: 14px; }
+  .push-settings-icon { flex-basis: 38px; width: 38px; height: 38px; }
+  .push-settings-content h3 { font-size: 14px; }
+  .push-settings-content .social-create, .push-settings-content .social-secondary { width: 100%; justify-content: center; }
+  .message-reaction-picker { max-width: min(100%, 230px); }
+}

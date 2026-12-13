@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock } from 'lucide-react'
+import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock, SmilePlus, BellRing, Smartphone } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import type { ProfileRow } from '@/types/database'
 
@@ -8,7 +8,8 @@ type Area = 'home' | 'explore' | 'messages' | 'notifications' | 'profile' | 'set
 type Post = { id: string; author_id: string; body: string; image_path: string | null; created_at: string; profiles: ProfileRow; likes?: { user_id: string }[]; comments?: Comment[] }
 type Comment = { id: string; post_id: string; user_id: string; body: string; created_at: string; profiles: ProfileRow }
 type Person = ProfileRow & { followed?: boolean }
-type Notice = { id: string; kind: string; actor_id: string; post_id: string | null; created_at: string; read_at: string | null; actor: ProfileRow }
+type Notice = { id: string; kind: string; actor_id: string; post_id: string | null; message_id?: string | null; created_at: string; read_at: string | null; actor: ProfileRow }
+type MessageReaction = { id: string; user_id: string; emoji: string }
 type Conversation = { id: string; title: string | null; is_group: boolean; updated_at: string; members: { user_id: string; profiles: ProfileRow }[]; last_message?: { body: string } }
 const db = () => supabase as any
 const err = (e: unknown) => {
@@ -17,6 +18,7 @@ const err = (e: unknown) => {
   return 'Не удалось выполнить действие.'
 }
 const time = (value: string) => new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+const MESSAGE_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
 
 function Avatar({ profile, size = 38 }: { profile?: ProfileRow | null; size?: number }) {
   const [url, setUrl] = useState('')
@@ -33,6 +35,7 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   const [activeConversation, setActiveConversation] = useState<string>('')
   const [messages, setMessages] = useState<any[]>([])
   const [messageText, setMessageText] = useState('')
+  const [reactionFor, setReactionFor] = useState<string>('')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState('')
   const [postImage, setPostImage] = useState<File | null>(null)
@@ -107,14 +110,14 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   }, [user.id, activeConversation])
   const loadMessages = useCallback(async (id: string) => {
     if (!id) { setMessages([]); return }
-    const { data, error: e } = await db().from('messages').select('*, profiles(*)').eq('conversation_id', id).order('created_at', { ascending: true }).limit(100)
+    const { data, error: e } = await db().from('messages').select('*, profiles(*), reactions:message_reactions(id,user_id,emoji)').eq('conversation_id', id).order('created_at', { ascending: true }).limit(100)
     if (e) throw e
     setMessages(data || [])
     await db().from('messages').update({ read_at: new Date().toISOString() }).eq('conversation_id', id).neq('sender_id', user.id).is('read_at', null)
   }, [user.id])
   useEffect(() => { let live = true; (async () => { try { const { data } = await db().from('user_roles').select('role').eq('user_id', user.id).maybeSingle(); if (live) setMyRole(data?.role || 'member'); await loadPosts(); await loadPeople(); await loadNotices(); await loadConversations() } catch (e) { if (live) setError(err(e)) } })(); return () => { live = false } }, [user.id, loadPosts, loadPeople, loadNotices, loadConversations])
   useEffect(() => { if (area === 'messages' && activeConversation) void loadMessages(activeConversation).catch(e => setError(err(e))) }, [area, activeConversation, loadMessages])
-  useEffect(() => { if (!supabase) return; const channel = supabase.channel(`kore-live-${user.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => { void loadPosts().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => { void loadNotices().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => { if (payload.new && (payload.new as any).conversation_id === activeConversation) void loadMessages(activeConversation).catch(() => {}) }).subscribe(); return () => { void supabase?.removeChannel(channel) } }, [user.id, activeConversation, loadPosts, loadNotices, loadMessages])
+  useEffect(() => { if (!supabase) return; const channel = supabase.channel(`kore-live-${user.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => { void loadPosts().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => { void loadNotices().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => { if (payload.new && (payload.new as any).conversation_id === activeConversation) void loadMessages(activeConversation).catch(() => {}) }).on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => { if (activeConversation) void loadMessages(activeConversation).catch(() => {}) }).subscribe(); return () => { void supabase?.removeChannel(channel) } }, [user.id, activeConversation, loadPosts, loadNotices, loadMessages])
 
   async function searchPeople() {
     setPeopleLoading(true)
@@ -190,6 +193,20 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     }
   }
   async function sendMessage(e: FormEvent) { e.preventDefault(); if (!messageText.trim() || !activeConversation) return; const body = messageText.trim(); setMessageText(''); const { error: e2 } = await db().from('messages').insert({ conversation_id: activeConversation, sender_id: user.id, body }); if (e2) { setError(err(e2)); setMessageText(body) } else await loadMessages(activeConversation) }
+  async function toggleMessageReaction(messageId: string, emoji: string) {
+    const message = messages.find(item => item.id === messageId)
+    const existing = (message?.reactions || []).find((reaction: MessageReaction) => reaction.user_id === user.id) as MessageReaction | undefined
+    let result: any
+    if (existing?.emoji === emoji) {
+      result = await db().from('message_reactions').delete().eq('message_id', messageId).eq('user_id', user.id)
+    } else if (existing) {
+      result = await db().from('message_reactions').update({ emoji }).eq('message_id', messageId).eq('user_id', user.id)
+    } else {
+      result = await db().from('message_reactions').insert({ message_id: messageId, user_id: user.id, emoji })
+    }
+    if (result.error) setError(err(result.error))
+    else { setReactionFor(''); if (activeConversation) await loadMessages(activeConversation) }
+  }
   async function markAllRead() { const { error: e } = await db().from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', user.id).is('read_at', null); if (e) setError(err(e)); else await loadNotices() }
   async function deletePost(post: Post) {
     if (!window.confirm('Удалить публикацию?')) return
@@ -224,13 +241,132 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     {error && <div className="social-alert"><span>{error}</span><button onClick={() => setError('')}><X size={15}/></button></div>}
     {area === 'home' || area === 'profile' ? <div className="social-feed">{area === 'home' && <section className="home-welcome"><div className="home-welcome-copy"><span>РАДЫ ТЕБЯ ВИДЕТЬ, {profile.display_name.toUpperCase()}</span><h2>Твоя лента.<br/><em>Твои люди.</em></h2><p>Делись тем, что важно, открывай новые знакомства и оставайся на связи.</p><button className="home-welcome-action" onClick={() => setShowCompose(true)}><Plus size={16}/> Создать публикацию</button></div><div className="home-welcome-mark" aria-hidden="true"><span>K</span><i/><b/></div></section>}{area === 'profile' && <div className="social-own-profile"><Avatar profile={profile} size={64}/><div><h2>{profile.display_name}</h2><span>@{profile.username}</span><p>{profile.bio || 'Пока ничего не рассказал о себе.'}</p><small>{profile.visibility === 'public' ? 'Публичный профиль' : 'Приватный профиль'}</small></div><button className="social-secondary" onClick={onEdit}>Изменить профиль</button></div>}{area === 'home' && <form className="social-composer" onSubmit={createPost}><Avatar profile={profile}/><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём думаешь?" maxLength={3000}/><button className="social-send" disabled={!draft.trim() || busy}><Send size={16}/></button></form>}{visiblePosts.length === 0 && <div className="social-empty"><SparklesFallback/><h3>{area === 'profile' ? 'Пока нет публикаций' : 'Лента пока пуста'}</h3><p>{area === 'profile' ? 'Твои публикации появятся здесь.' : 'Подпишись на интересных людей или создай первую публикацию.'}</p><button className="social-secondary" onClick={() => area === 'profile' ? setShowCompose(true) : onAreaChange('explore')}>{area === 'profile' ? 'Создать публикацию' : 'Найти людей'}</button></div>}{visiblePosts.map(post => <article className="social-post" key={post.id}><div className="social-post-head"><Avatar profile={post.profiles}/><div className="social-author"><strong>{post.profiles.display_name}</strong><span>@{post.profiles.username} · {time(post.created_at)}</span></div><button className="social-more" title="Пожаловаться" onClick={() => void report('post', post.id)}><MoreHorizontal size={19}/></button>{post.author_id === user.id && <button className="social-more" title="Удалить" onClick={() => void deletePost(post)}><Trash2 size={16}/></button>}</div>{post.body && <p className="social-post-body">{post.body}</p>}{post.image_path && <SocialPostImage path={post.image_path}/>}<div className="social-post-actions"><button className={post.likes?.some(x => x.user_id === user.id) ? 'liked' : ''} onClick={() => void toggleLike(post)}><Heart size={17}/>{post.likes?.length || 0}</button><button onClick={() => setCommentOpen(commentOpen === post.id ? '' : post.id)}><MessageCircle size={17}/>{post.comments?.length || 0}</button><button onClick={() => void report('post', post.id)}><ShieldAlert size={16}/>Пожаловаться</button></div>{commentOpen === post.id && <div className="social-comments">{post.comments?.map(c => <div className="social-comment" key={c.id}><Avatar profile={c.profiles} size={28}/><div><strong>{c.profiles.display_name}</strong><p>{c.body}</p></div></div>)}<form onSubmit={e => { e.preventDefault(); void addComment(post.id) }}><input value={commentDraft[post.id] || ''} onChange={e => setCommentDraft(v => ({ ...v, [post.id]: e.target.value }))} placeholder="Написать комментарий…" maxLength={1000}/><button disabled={!commentDraft[post.id]?.trim()}><Send size={15}/></button></form></div>}</article>)}</div> : null}
     {area === 'explore' && <section className="social-section"><div className="explore-toolbar"><div><h2>Люди Kore</h2><p>Находи знакомых, начинай личные переписки и собирай друзей в группы.</p></div><button className="social-create" onClick={() => setShowGroupCreate(true)} disabled={busy}><Users size={16}/> Создать группу</button></div><div className="social-search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void searchPeople() } }} placeholder="Найти людей по имени или @username"/><button onClick={() => void searchPeople()} disabled={peopleLoading}>{peopleLoading ? 'Ищем…' : 'Найти'}</button></div><div className="social-search"><Search size={17}/><input value={postQuery} onChange={e => setPostQuery(e.target.value)} placeholder="Найти публикации по тексту"/></div>{postQuery.trim() && <div className="social-search-results">{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).map(p => <article key={p.id}><strong>{p.profiles.display_name} · @{p.profiles.username}</strong><p>{p.body}</p><small>{time(p.created_at)}</small></article>)}{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).length === 0 && <p>Публикаций с таким текстом пока нет.</p>}</div>}<div className="social-people">{people.map(p => <article className="social-person" key={p.id}><Avatar profile={p} size={44}/><div className="social-person-info"><strong>{p.display_name}</strong><span>@{p.username}</span><p>{p.bio || 'Участник Kore'}</p></div><div className="social-person-actions"><button className="social-message-action" onClick={() => void startDirectChat(p)} disabled={busy}><MessageCircle size={15}/> Написать</button><button className={p.followed ? 'social-secondary' : 'social-follow'} onClick={() => void follow(p)}>{p.followed ? 'Вы подписаны' : <><UserPlus size={15}/> Подписаться</>}</button></div><button className="social-more" title="Заблокировать" onClick={() => void block(p.id)}><Lock size={15}/></button></article>)}{people.length === 0 && <div className="social-empty"><Users size={24}/><h3>Пока никого не найдено</h3><p>Попробуй изменить поисковый запрос.</p></div>}</div></section>}
-    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong><p>{m.body}</p><small>{time(m.created_at)}</small></div>)}</div><form onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/><button disabled={!messageText.trim()}><Send size={17}/></button></form></> : <div className="social-empty"><MessageCircle size={25}/><h3>Выбери диалог</h3><p>Начни новый разговор по username участника.</p></div>}</div></section>}
-    {area === 'notifications' && <section className="social-section"><div className="social-section-title"><p>События, связанные с твоим аккаунтом.</p><button className="social-secondary" onClick={() => void markAllRead()}>Отметить всё прочитанным</button></div>{notices.map(n => <article className={`social-notice${n.read_at ? '' : ' unread'}`} key={n.id}><Avatar profile={n.actor} size={40}/><div><strong>{n.actor?.display_name || 'Участник Kore'}</strong><p>{({ follow: 'подписался на тебя', like: 'оценил твою публикацию', comment: 'прокомментировал публикацию', message: 'отправил тебе сообщение' } as Record<string,string>)[n.kind] || 'новое событие'}</p><small>{time(n.created_at)}</small></div></article>)}{notices.length === 0 && <div className="social-empty"><Bell size={24}/><h3>Пока тихо</h3><p>Здесь появятся уведомления о взаимодействиях.</p></div>}</section>}
-    {area === 'settings' && <section className="social-section"><div className="social-own-profile"><Avatar profile={profile} size={54}/><div><h2>Настройки аккаунта</h2><span>@{profile.username}</span><p>Роль: {myRole}</p></div><button className="social-secondary" onClick={onEdit}>Профиль</button></div><div className="social-settings-row"><div><strong>Безопасность и жалобы</strong><p>Заблокированные аккаунты управляются через систему блокировок.</p></div></div>{['moderator','admin'].includes(myRole) && <Moderation userId={user.id}/>}</section>}
+    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong><p>{m.body}</p><small>{time(m.created_at)}</small><div className="message-reaction-row">{Object.entries((m.reactions || []).reduce((counts: Record<string, number>, reaction: MessageReaction) => { counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1; return counts }, {})).map(([emoji, count]) => <button type="button" key={emoji} className={(m.reactions || []).some((reaction: MessageReaction) => reaction.user_id === user.id && reaction.emoji === emoji) ? 'message-reaction-chip active' : 'message-reaction-chip'} onClick={() => void toggleMessageReaction(m.id, emoji)}>{emoji}<span>{count as number}</span></button>)}<button type="button" className="message-add-reaction" onClick={() => setReactionFor(reactionFor === m.id ? '' : m.id)} aria-label="Добавить реакцию"><SmilePlus size={14}/></button></div>{reactionFor === m.id && <div className="message-reaction-picker">{MESSAGE_REACTIONS.map(emoji => <button type="button" key={emoji} onClick={() => void toggleMessageReaction(m.id, emoji)} aria-label={`Поставить реакцию ${emoji}`}>{emoji}</button>)}</div>}</div>)}</div><form onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/><button disabled={!messageText.trim()}><Send size={17}/></button></form></> : <div className="social-empty"><MessageCircle size={25}/><h3>Выбери диалог</h3><p>Начни новый разговор по username участника.</p></div>}</div></section>}
+    {area === 'notifications' && <section className="social-section"><div className="social-section-title"><p>События, связанные с твоим аккаунтом.</p><button className="social-secondary" onClick={() => void markAllRead()}>Отметить всё прочитанным</button></div>{notices.map(n => <article className={`social-notice${n.read_at ? '' : ' unread'}`} key={n.id}><Avatar profile={n.actor} size={40}/><div><strong>{n.actor?.display_name || 'Участник Kore'}</strong><p>{({ follow: 'подписался на тебя', like: 'оценил твою публикацию', comment: 'прокомментировал публикацию', message: 'отправил тебе сообщение', message_reaction: 'отреагировал на твоё сообщение' } as Record<string,string>)[n.kind] || 'новое событие'}</p><small>{time(n.created_at)}</small></div></article>)}{notices.length === 0 && <div className="social-empty"><Bell size={24}/><h3>Пока тихо</h3><p>Здесь появятся уведомления о взаимодействиях.</p></div>}</section>}
+    {area === 'settings' && <section className="social-section"><div className="social-own-profile"><Avatar profile={profile} size={54}/><div><h2>Настройки аккаунта</h2><span>@{profile.username}</span><p>Роль: {myRole}</p></div><button className="social-secondary" onClick={onEdit}>Профиль</button></div><PushSettings userId={user.id}/><div className="social-settings-row"><div><strong>Безопасность и жалобы</strong><p>Заблокированные аккаунты управляются через систему блокировок.</p></div></div>{['moderator','admin'].includes(myRole) && <Moderation userId={user.id}/>}</section>}
     {showCompose && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowCompose(false) }}><section className="edit-modal"><div className="modal-head"><div><div className="eyebrow">SHARE A THOUGHT</div><h2>Новая публикация</h2></div><button className="icon-button" onClick={() => setShowCompose(false)}><X size={18}/></button></div><form className="edit-form" onSubmit={createPost}><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём хочешь рассказать?" rows={6} maxLength={3000}/><small>{draft.length}/3000</small><label className="upload-avatar"><ImagePlus size={15}/> {postImage ? postImage.name : 'Добавить фото'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => setPostImage(e.target.files?.[0] || null)}/></label>{postImage && <button type="button" className="social-secondary" onClick={() => setPostImage(null)}>Убрать фото</button>}<button className="primary-button full" disabled={!draft.trim() || busy}>{busy ? 'Публикуем…' : 'Опубликовать'} <Send size={16}/></button></form></section></div>}
     {showGroupCreate && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) setShowGroupCreate(false) }}><section className="edit-modal group-create-modal"><div className="modal-head"><div><div className="eyebrow">KORE MESSENGER</div><h2>Новая группа</h2><p>Создай общий чат и пригласи туда друзей.</p></div><button className="icon-button" onClick={() => setShowGroupCreate(false)} disabled={busy}><X size={18}/></button></div><form className="edit-form" onSubmit={createGroupChat}><label className="field-label">Название группы<input value={groupTitle} onChange={e => setGroupTitle(e.target.value)} placeholder="Например, Друзья" minLength={2} maxLength={60} required/></label><div className="group-member-heading"><strong>Участники</strong><span>{selectedGroupMembers.length} из 20 выбрано</span></div><div className="social-search group-member-search"><Search size={16}/><input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void loadPeople(groupSearch).catch(error => setError(err(error))) } }} placeholder="Найти участника по имени или username"/><button type="button" onClick={() => void loadPeople(groupSearch).catch(error => setError(err(error)))}>Найти</button></div><div className="group-member-list">{people.filter(p => { const q = groupSearch.trim().replace(/^@/, '').toLowerCase(); return !q || p.username.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q) }).map(p => <label className="group-member-option" key={p.id}><input type="checkbox" checked={selectedGroupMembers.some(member => member.id === p.id)} disabled={!selectedGroupMembers.some(member => member.id === p.id) && selectedGroupMembers.length >= 20} onChange={() => setSelectedGroupMembers(current => current.some(member => member.id === p.id) ? current.filter(member => member.id !== p.id) : [...current, p])}/><Avatar profile={p} size={36}/><span><strong>{p.display_name}</strong><small>@{p.username}</small></span></label>)}{people.filter(p => { const q = groupSearch.trim().replace(/^@/, '').toLowerCase(); return !q || p.username.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q) }).length === 0 && <div className="group-member-empty">Никого не найдено. Попробуй изменить запрос.</div>}</div>{selectedGroupMembers.length > 0 && <div className="group-selected-members"><span>Выбраны:</span>{selectedGroupMembers.map(member => <button type="button" key={member.id} onClick={() => setSelectedGroupMembers(current => current.filter(item => item.id !== member.id))}>{member.display_name}<X size={12}/></button>)}</div>}<p className="group-member-hint">Для группового чата выбери минимум двух других участников. Ты автоматически войдёшь в созданную группу вместе с ними.</p><button className="primary-button full" disabled={busy || groupTitle.trim().length < 2 || selectedGroupMembers.length < 2}>{busy ? 'Создаём группу…' : `Создать группу · ${selectedGroupMembers.length}`} <Users size={16}/></button></form></section></div>}
   </div>
 }
+function isInstalledKore(): boolean {
+  const nav = navigator as Navigator & { standalone?: boolean }
+  return window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
+}
+
+function decodeVapidKey(value: string): Uint8Array {
+  const padding = '='.repeat((4 - value.length % 4) % 4)
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = atob(base64)
+  return Uint8Array.from(raw, character => character.charCodeAt(0))
+}
+
+function PushSettings({ userId }: { userId: string }) {
+  const [installed, setInstalled] = useState(false)
+  const [supported, setSupported] = useState(false)
+  const [subscribed, setSubscribed] = useState(false)
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    const installedNow = isInstalledKore()
+    const canUsePush = installedNow && isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+    setInstalled(installedNow)
+    setSupported(canUsePush)
+    if (!canUsePush) {
+      setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+      return
+    }
+    setPermission(Notification.permission)
+    let live = true
+    void (async () => {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
+        const subscription = await registration?.pushManager.getSubscription()
+        if (live) setSubscribed(Boolean(subscription))
+      } catch (error) {
+        if (live) setStatus(err(error))
+      }
+    })()
+    return () => { live = false }
+  }, [])
+
+  async function enablePush() {
+    if (!installed) return setStatus('Сначала установи Kore на главный экран телефона и открой именно приложение.')
+    if (!supported) return setStatus('На этом устройстве браузер не поддерживает push-уведомления для приложений.')
+    const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim()
+    if (!publicKey) return setStatus('Не настроен VITE_VAPID_PUBLIC_KEY в GitHub Actions → Variables.')
+    setBusy(true)
+    setStatus('')
+    try {
+      const granted = Notification.permission === 'granted' || await Notification.requestPermission() === 'granted'
+      setPermission(Notification.permission)
+      if (!granted) throw new Error('Разрешение на уведомления не выдано. Проверь настройки уведомлений устройства.')
+      const existingRegistration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
+      const registration = existingRegistration || await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
+      await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidKey(publicKey) as BufferSource,
+      })
+      const serialized = subscription.toJSON()
+      if (!serialized.keys?.p256dh || !serialized.keys?.auth) throw new Error('Браузер не вернул ключи push-подписки. Попробуй ещё раз.')
+      const { error: saveError } = await db().from('push_subscriptions').upsert({
+        user_id: userId,
+        endpoint: subscription.endpoint,
+        p256dh: serialized.keys.p256dh,
+        auth: serialized.keys.auth,
+        user_agent: navigator.userAgent.slice(0, 500),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'endpoint' })
+      if (saveError) {
+        await subscription.unsubscribe()
+        throw saveError
+      }
+      setSubscribed(true)
+      setStatus('Готово! Уведомления Kore будут приходить на это устройство, даже когда приложение закрыто.')
+    } catch (error) {
+      setStatus(err(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function disablePush() {
+    setBusy(true)
+    setStatus('')
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
+      const subscription = await registration?.pushManager.getSubscription()
+      if (subscription) {
+        const { error: deleteError } = await db().from('push_subscriptions').delete().eq('user_id', userId).eq('endpoint', subscription.endpoint)
+        if (deleteError) throw deleteError
+        await subscription.unsubscribe()
+      }
+      setSubscribed(false)
+      setStatus('Push-уведомления отключены на этом устройстве.')
+    } catch (error) {
+      setStatus(err(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="push-settings-card">
+    <div className="push-settings-icon"><BellRing size={21}/></div>
+    <div className="push-settings-content">
+      <div className="eyebrow">НА ЭТОМ УСТРОЙСТВЕ</div>
+      <h3>Push-уведомления Kore</h3>
+      <p>Новые сообщения, подписки, реакции и комментарии. Push отправляется только на устройства, где Kore установлено как приложение и уведомления включены.</p>
+      {!installed ? <div className="push-install-hint"><Smartphone size={17}/><span>Чтобы получать уведомления после закрытия Kore, сначала установи приложение на главный экран телефона, а затем открой его через иконку.</span></div> : !supported ? <p className="push-settings-status">Это устройство или браузер не поддерживает push-уведомления в установленном приложении.</p> : <>
+        <p className="push-settings-status">{subscribed ? 'Уведомления включены на этом устройстве.' : permission === 'denied' ? 'Разрешение запрещено в настройках браузера или телефона.' : 'Уведомления пока выключены.'}</p>
+        {subscribed ? <button className="social-secondary" onClick={() => void disablePush()} disabled={busy}>{busy ? 'Отключаем…' : 'Отключить на этом устройстве'}</button> : <button className="social-create" onClick={() => void enablePush()} disabled={busy || permission === 'denied'}><BellRing size={16}/>{busy ? 'Включаем…' : 'Включить уведомления'}</button>}
+      </>}
+      {status && <p className="push-settings-feedback" role="status">{status}</p>}
+    </div>
+  </section>
+}
+
 function SocialPostImage({ path }: { path: string }) { const [url,setUrl]=useState(''); useEffect(()=>{let live=true; supabase!.storage.from('post-media').createSignedUrl(path,1800).then(({data}:any)=>{if(live)setUrl(data?.signedUrl||'')});return()=>{live=false}},[path]); return url ? <img className="social-post-image" src={url} alt="Изображение публикации"/> : null }
 function SparklesFallback() { return <span className="social-empty-star">✦</span> }
 function Moderation({ userId }: { userId: string }) { const [reports, setReports] = useState<any[]>([]); const [note, setNote] = useState(''); useEffect(() => { let live = true; db().from('reports').select('*, reporter:profiles!reports_reporter_id_fkey(username)').eq('status','open').order('created_at',{ascending:false}).limit(100).then(({data,error}:any)=>{if(live){setReports(data||[]);if(error)setNote(error.message)}}); return () => {live=false} }, [userId]); async function resolve(id:string,status:string){const {error}=await db().from('reports').update({status,reviewed_by:userId,reviewed_at:new Date().toISOString()}).eq('id',id);if(error)setNote(error.message);else setReports(v=>v.filter(r=>r.id!==id))} return <div className="social-moderation"><h3>Очередь жалоб</h3>{note && <p>{note}</p>}{reports.map(r=><article key={r.id}><div><strong>{r.target_type} · {r.reason}</strong><small>От @{r.reporter?.username || 'участника'} · {time(r.created_at)}</small></div><button onClick={()=>void resolve(r.id,'dismissed')}>Отклонить</button><button onClick={()=>void resolve(r.id,'resolved')}>Решено</button></article>)}{reports.length===0 && <p>Открытых жалоб нет.</p>}</div> }
