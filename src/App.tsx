@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   ArrowDownRight,
+  Download,
+  Share,
+  MoreVertical,
+  Smartphone,
   ArrowRight,
   Bell,
   Check,
@@ -73,7 +77,7 @@ function Avatar({ profile, size = 'md' }: { profile: ProfileRow | null; size?: '
   )
 }
 
-function AuthScreen({ installAvailable, onInstall }: { installAvailable: boolean; onInstall: () => void }) {
+function AuthScreen({ onInstall, installPlatform, onCloseInstallGuide }: { onInstall: () => void; installPlatform: InstallPlatform | null; onCloseInstallGuide: () => void }) {
   const [mode, setMode] = useState<AuthMode>('register')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -139,7 +143,7 @@ function AuthScreen({ installAvailable, onInstall }: { installAvailable: boolean
   return (
     <main className="auth-shell">
       <section className="auth-story">
-        <div className="auth-story-top"><Logo /><div className="auth-story-actions">{installAvailable && <button className="install-button" onClick={onInstall}>Установить <ArrowDownRight size={15} /></button>}<span className="beta-chip"><span /> EARLY ACCESS</span></div></div>
+        <div className="auth-story-top"><Logo /><div className="auth-story-actions"><button className="install-button" onClick={onInstall}><Download size={15} /> Скачать приложение</button><span className="beta-chip"><span /> EARLY ACCESS</span></div></div>
         <div className="auth-story-copy">
           <div className="eyebrow"><Sparkles size={14} /> A SOCIAL SPACE FOR EVERYONE</div>
           <h1>Ближе к тем,<br />кто <span>важен.</span></h1>
@@ -151,7 +155,7 @@ function AuthScreen({ installAvailable, onInstall }: { installAvailable: boolean
       </section>
 
       <section className="auth-panel">
-        <div className="auth-panel-mobile-brand"><Logo />{installAvailable && <button className="install-button" onClick={onInstall}>Установить <ArrowDownRight size={15} /></button>}</div>
+        <div className="auth-panel-mobile-brand"><Logo /><button className="install-button" onClick={onInstall}><Download size={15} /> Скачать приложение</button></div>
         <div className="auth-card">
           <div className="auth-card-heading">
             <div className="auth-icon"><LockKeyhole size={20} /></div>
@@ -179,17 +183,44 @@ function AuthScreen({ installAvailable, onInstall }: { installAvailable: boolean
         </div>
         <p className="mobile-copyright">© {new Date().getFullYear()} KORE SOCIAL</p>
       </section>
+      <InstallInstructions platform={installPlatform} onClose={onCloseInstallGuide} />
     </main>
   )
 }
 
-function AppShell({ user, profile, onProfileChange, onSignOut, installAvailable, onInstall }: {
+type InstallPlatform = 'ios' | 'android' | 'desktop' | 'installed'
+
+function InstallInstructions({ platform, onClose }: { platform: InstallPlatform | null; onClose: () => void }) {
+  if (!platform) return null
+  const heading = platform === 'installed' ? 'Kore уже установлено' : 'Установи Kore на устройство'
+  const description = platform === 'ios'
+    ? 'Открой Kore в Safari, нажми «Поделиться» (значок квадрата со стрелкой вверх), выбери «На экран Домой», затем нажми «Добавить».'
+    : platform === 'android'
+      ? 'Открой меню Chrome ⋮ и выбери «Установить приложение» или «Добавить на главный экран». Если браузер покажет системное предложение, подтверди установку.'
+      : platform === 'installed'
+        ? 'Похоже, сайт уже запущен в режиме установленного приложения. Найди Kore на главном экране или в списке приложений.'
+        : 'В Chrome или Edge открой меню браузера и выбери «Установить Kore» или «Установить приложение». После установки Kore появится в списке приложений.'
+  return <div className="modal-backdrop install-guide-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="edit-modal install-guide-modal" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
+      <div className="install-guide-icon"><Smartphone size={25} /></div>
+      <div className="eyebrow">KORE APP</div>
+      <h2 id="install-guide-title">{heading}</h2>
+      <p>{description}</p>
+      {platform === 'ios' && <div className="install-guide-tip"><Share size={16} /><span>В Safari кнопка «Поделиться» находится в нижней панели браузера.</span></div>}
+      {platform === 'android' && <div className="install-guide-tip"><MoreVertical size={16} /><span>Рекомендуем Google Chrome или Microsoft Edge для установки.</span></div>}
+      <button className="primary-button full" onClick={onClose}>Понятно</button>
+    </section>
+  </div>
+}
+
+function AppShell({ user, profile, onProfileChange, onSignOut, onInstall, installPlatform, onCloseInstallGuide }: {
   user: User
   profile: ProfileRow
   onProfileChange: (profile: ProfileRow) => void
   onSignOut: () => void
-  installAvailable: boolean
   onInstall: () => void
+  installPlatform: InstallPlatform | null
+  onCloseInstallGuide: () => void
 }) {
   const [area, setArea] = useState<Area>('home')
   const [editOpen, setEditOpen] = useState(false)
@@ -244,7 +275,7 @@ function AppShell({ user, profile, onProfileChange, onSignOut, installAvailable,
           <Logo />
           <div className="topbar-center"><span className="topbar-status"><i /> ТВОЁ ПРОСТРАНСТВО ДЛЯ ОБЩЕНИЯ</span></div>
           <div className="topbar-actions">
-            {installAvailable && <button className="install-button" onClick={onInstall}>Установить приложение <ArrowDownRight size={15} /></button>}
+            <button className="install-button" onClick={onInstall}><Download size={15} /> Скачать приложение</button>
           </div>
         </div>
       </header>
@@ -265,7 +296,8 @@ function AppShell({ user, profile, onProfileChange, onSignOut, installAvailable,
           <div className="mobile-mainbar">
             <button className="icon-button" onClick={() => setMobileMenu((value) => !value)} aria-label="Открыть меню"><Menu size={20} /></button>
             <Logo />
-            <button className="icon-button" onClick={() => setArea('notifications')} aria-label="Уведомления"><Bell size={19} /></button>
+            <div className="mobile-mainbar-actions"><button className="mobile-install-button" onClick={onInstall} aria-label="Скачать приложение"><Download size={16} /><span>Скачать</span></button>
+            <button className="icon-button" onClick={() => setArea('notifications')} aria-label="Уведомления"><Bell size={19} /></button></div>
           </div>
           {content}
         </main>
@@ -301,6 +333,7 @@ function AppShell({ user, profile, onProfileChange, onSignOut, installAvailable,
           </form>
         </section>
       </div>}
+      <InstallInstructions platform={installPlatform} onClose={onCloseInstallGuide} />
     </div>
   )
 }
@@ -312,6 +345,7 @@ export default function App() {
   const [profileError, setProfileError] = useState('')
   const [passwordRecovery, setPasswordRecovery] = useState(false)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [installPlatform, setInstallPlatform] = useState<InstallPlatform | null>(null)
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('flow') === 'recovery' || window.location.hash.includes('type=recovery')) {
@@ -321,15 +355,38 @@ export default function App() {
       event.preventDefault()
       setInstallPrompt(event as BeforeInstallPromptEvent)
     }
+    const handleAppInstalled = () => { setInstallPrompt(null); setInstallPlatform(null) }
     window.addEventListener('beforeinstallprompt', handleInstallPrompt)
-    return () => window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
   }, [])
 
   async function requestInstall() {
-    if (!installPrompt) return
-    await installPrompt.prompt()
-    await installPrompt.userChoice
-    setInstallPrompt(null)
+    if (installPrompt) {
+      const promptEvent = installPrompt
+      setInstallPrompt(null)
+      try {
+        await promptEvent.prompt()
+        const choice = await promptEvent.userChoice
+        if (choice.outcome === 'dismissed') setInstallPlatform(getInstallPlatform())
+      } catch {
+        setInstallPlatform(getInstallPlatform())
+      }
+      return
+    }
+    setInstallPlatform(getInstallPlatform())
+  }
+
+  function getInstallPlatform(): InstallPlatform {
+    const nav = navigator as Navigator & { standalone?: boolean }
+    if (window.matchMedia('(display-mode: standalone)').matches || nav.standalone) return 'installed'
+    const userAgent = navigator.userAgent.toLowerCase()
+    if (/iphone|ipad|ipod/.test(userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios'
+    if (/android/.test(userAgent)) return 'android'
+    return 'desktop'
   }
 
   useEffect(() => {
@@ -394,10 +451,10 @@ export default function App() {
 
   if (checking) return <div className="boot-screen"><Logo /><span className="boot-spinner" /><p>Открываем Kore…</p></div>
   if (!isSupabaseConfigured || !supabase) return <ConfigurationScreen />
-  if (!session) return <AuthScreen installAvailable={Boolean(installPrompt)} onInstall={() => void requestInstall()} />
+  if (!session) return <AuthScreen onInstall={() => void requestInstall()} installPlatform={installPlatform} onCloseInstallGuide={() => setInstallPlatform(null)} />
   if (passwordRecovery) return <PasswordRecoveryScreen onComplete={() => { setPasswordRecovery(false); window.history.replaceState({}, document.title, window.location.pathname) }} />
   if (!profile) return <ProfileRecovery user={session.user} error={profileError} onSignOut={() => void signOut()} onReady={setProfile} />
-  return <AppShell user={session.user} profile={profile} onProfileChange={setProfile} onSignOut={() => void signOut()} installAvailable={Boolean(installPrompt)} onInstall={() => void requestInstall()} />
+  return <AppShell user={session.user} profile={profile} onProfileChange={setProfile} onSignOut={() => void signOut()} onInstall={() => void requestInstall()} installPlatform={installPlatform} onCloseInstallGuide={() => setInstallPlatform(null)} />
 }
 
 function PasswordRecoveryScreen({ onComplete }: { onComplete: () => void }) {

@@ -787,3 +787,109 @@ body {
 .group-selected-members>span { color: #8d9ab0; font-size: 11px; }
 .group-selected-members>button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; border: 1px solid rgba(156,139,255,.2); border-radius: 20px; background: rgba(139,122,240,.12); color: #d3cbff; font-size: 10px; cursor: pointer; }
 .group-selected-members>button:hover { background: rgba(139,122,240,.22); }
+
+
+/* Kore mobile polish: constrain every layout column to the viewport. */
+html, body, #root { width: 100%; max-width: 100%; overflow-x: clip; }
+.app-shell, .workspace, .main-column, .social-workspace, .social-feed, .social-section, .social-chat, .social-post { min-width: 0; max-width: 100%; }
+img, video { max-width: 100%; }
+.social-post-body, .social-comment p, .social-bubble p, .social-search-results p { overflow-wrap: anywhere; word-break: break-word; }
+
+.mobile-mainbar-actions { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mobile-install-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; flex: 0 0 auto; padding: 0 10px; border: 1px solid rgba(160,148,255,.25); border-radius: 11px; background: rgba(145,126,244,.11); color: #d3cbff; font-size: 11px; font-weight: 750; cursor: pointer; }
+.mobile-install-button:hover { background: rgba(145,126,244,.2); }
+
+.install-guide-backdrop { z-index: 80; }
+.install-guide-modal { width: min(100%, 440px); max-height: min(86dvh, 680px); padding: 28px; }
+.install-guide-icon { display: grid; width: 54px; height: 54px; place-items: center; margin-bottom: 17px; border: 1px solid rgba(169,154,255,.24); border-radius: 17px; background: linear-gradient(145deg, rgba(155,137,255,.2), rgba(100,143,225,.1)); color: #c0b3ff; }
+.install-guide-modal h2 { margin: 8px 0 10px; color: #f1f3fa; font-family: var(--font-display); font-size: 24px; line-height: 1.2; letter-spacing: -.7px; }
+.install-guide-modal>p { margin: 0 0 20px; color: #aab6ca; font-size: 14px; line-height: 1.7; }
+.install-guide-tip { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 13px; border: 1px solid rgba(179,196,225,.12); border-radius: 13px; background: rgba(255,255,255,.035); color: #b7c1d3; font-size: 12px; line-height: 1.6; }
+.install-guide-tip svg { flex: 0 0 auto; margin-top: 1px; color: #b9adff; }
+
+@media (max-width: 900px) {
+  .workspace { width: 100%; padding-right: max(14px, env(safe-area-inset-right)); padding-left: max(14px, env(safe-area-inset-left)); }
+  .social-workspace { width: 100%; }
+  .social-heading { min-width: 0; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .social-heading>div:first-child { min-width: 0; }
+  .social-heading-actions { flex: 0 0 auto; }
+  .social-post, .social-composer, .social-person, .social-own-profile, .social-notice, .social-settings-row, .social-moderation { min-width: 0; max-width: 100%; }
+  .social-chat { width: 100%; min-width: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); }
+  .social-chat>aside { max-width: 100%; min-width: 0; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .social-chat-new { min-width: 0; }
+  .social-chat-new input { width: 100%; min-width: 0; }
+  .social-chat-body, .social-chat-messages { min-width: 0; max-width: 100%; overflow-x: hidden; }
+  .social-bubble { max-width: min(88%, 420px); overflow-wrap: anywhere; }
+  .social-search { width: 100%; min-width: 0; }
+  .social-search input { width: 100%; min-width: 0; }
+  .modal-backdrop { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  .edit-modal { width: 100%; max-width: 560px; max-height: calc(100dvh - 24px); min-width: 0; }
+}
+
+@media (max-width: 560px) {
+  .workspace { padding-top: 8px; padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .mobile-mainbar { gap: 8px; width: 100%; min-width: 0; margin-bottom: 15px; }
+  .mobile-mainbar .brand-lockup { min-width: 0; gap: 7px; }
+  .mobile-mainbar .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+  .mobile-mainbar .brand-word { font-size: 19px; }
+  .mobile-mainbar-actions { margin-left: auto; }
+  .mobile-install-button { min-height: 36px; padding: 0 9px; font-size: 10px; }
+  .mobile-mainbar-actions .icon-button { width: 36px; height: 36px; }
+  .social-heading { align-items: center; }
+  .social-heading h1 { font-size: clamp(27px, 8vw, 32px); }
+  .social-heading-actions { gap: 6px; }
+  .social-create { min-height: 38px; padding: 0 10px; font-size: 10px; }
+  .social-icon { width: 38px; height: 38px; }
+  .home-welcome { min-height: 0; padding: 19px; }
+  .home-welcome-copy { width: 100%; max-width: 100%; }
+  .home-welcome-copy h2 { font-size: clamp(27px, 8vw, 31px); }
+  .home-welcome-copy p { max-width: min(100%, 280px); }
+  .home-welcome-mark { right: -65px; opacity: .24; transform: translateY(-50%) scale(.66); }
+  .social-post-head { min-width: 0; gap: 8px; }
+  .social-author { min-width: 0; }
+  .social-author span { overflow-wrap: anywhere; }
+  .social-post-actions { gap: 4px; }
+  .social-post-actions button { min-width: 0; min-height: 36px; padding: 0 8px; gap: 5px; font-size: 10px; }
+  .social-post-actions button:last-child { margin-left: auto; }
+  .social-composer { gap: 9px; }
+  .social-composer textarea { min-width: 0; width: 100%; }
+  .social-person { display: grid; grid-template-columns: 44px minmax(0, 1fr) 34px; grid-template-areas: 'avatar info more' 'actions actions actions'; gap: 10px; padding: 13px; }
+  .social-person>.k-avatar { grid-area: avatar; }
+  .social-person-info { grid-area: info; min-width: 0; width: 100%; }
+  .social-person-info strong { display: block; max-width: 100%; }
+  .social-person-info p { white-space: normal; overflow-wrap: anywhere; }
+  .social-person-actions { grid-area: actions; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; min-width: 0; gap: 7px; }
+  .social-person-actions>button { width: 100%; min-width: 0; padding: 0 7px; white-space: nowrap; font-size: 10px; }
+  .social-person>.social-more { grid-area: more; justify-self: end; }
+  .social-chat { grid-template-rows: auto minmax(330px, 1fr); min-height: 520px; border-radius: 16px; }
+  .social-chat>aside { gap: 7px; padding: 8px; }
+  .social-chat-new { flex: 0 0 180px; gap: 5px; }
+  .social-chat-new input { padding: 7px; font-size: 10px; }
+  .social-chat-new button { width: 34px; height: 40px; }
+  .social-chat-item { flex: 0 0 92px; min-width: 0; }
+  .social-chat-messages { gap: 9px; padding: 11px; }
+  .social-chat-body form { gap: 6px; padding: 9px; }
+  .social-chat-body form input { min-width: 0; width: 100%; padding: 9px 10px; font-size: 12px; }
+  .social-own-profile { gap: 12px; padding: 14px; }
+  .social-own-profile>div { min-width: 0; overflow-wrap: anywhere; }
+  .social-own-profile h2 { overflow-wrap: anywhere; }
+  .explore-toolbar { width: 100%; min-width: 0; }
+  .social-section-title { min-width: 0; }
+  .social-section-title button { max-width: 100%; white-space: normal; }
+  .edit-modal, .install-guide-modal { padding: 19px; border-radius: 19px; }
+  .modal-head { gap: 8px; }
+  .modal-head h2 { font-size: 21px; overflow-wrap: anywhere; }
+  .install-guide-modal h2 { font-size: 22px; }
+  .mobile-nav { right: max(9px, env(safe-area-inset-right)); left: max(9px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); width: auto; }
+}
+
+@media (max-width: 360px) {
+  .mobile-mainbar { gap: 5px; }
+  .mobile-mainbar .brand-word { font-size: 17px; }
+  .mobile-install-button { width: 36px; padding: 0; }
+  .mobile-install-button span { display: none; }
+  .social-heading { align-items: flex-start; }
+  .social-heading-actions { margin-left: auto; }
+  .social-post-actions button { padding: 0 6px; }
+  .social-person-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
