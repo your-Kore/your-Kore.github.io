@@ -1,0 +1,15 @@
+
+Path                                                                                   LineNumber Line                                                                                                  
+----                                                                                   ---------- ----                                                                                                  
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        728     const canUsePush = installedNow && isSecureContext && 'serviceWorker' in navigator && 'PushMana...
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        740         const subscription = await registration?.pushManager.getSubscription()                        
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        752     const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY?.trim()                                   
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        753     if (!publicKey) return setStatus('Не настроен VITE_VAPID_PUBLIC_KEY в GitHub Actions > Variable...
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        763       const subscription = await registration.pushManager.getSubscription() || await registration.p...
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        769       const { error: saveError } = await db().from('push_subscriptions').upsert({                     
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        795       const subscription = await registration?.pushManager.getSubscription()                          
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\components\SocialWorkspace.tsx        797         const { error: deleteError } = await db().from('push_subscriptions').delete().eq('user_id',...
+C:\Users\lggro\Documents\GitHub\your-Kore.github.io\src\vite-env.d.ts                           7   readonly VITE_VAPID_PUBLIC_KEY?: string                                                             
+
+
+

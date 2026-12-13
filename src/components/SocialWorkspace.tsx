@@ -760,11 +760,41 @@ function PushSettings({ userId }: { userId: string }) {
       const existingRegistration = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
       const registration = existingRegistration || await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
       await navigator.serviceWorker.ready
-      const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeVapidKey(publicKey) as BufferSource,
-      })
-      const serialized = subscription.toJSON()
+      const applicationServerKey = decodeVapidKey(publicKey)
+      const existingSubscription = await registration.pushManager.getSubscription()
+
+      let subscription = existingSubscription
+
+      if (existingSubscription) {
+        const currentKey = existingSubscription.options.applicationServerKey
+        const currentKeyArray = currentKey ? new Uint8Array(currentKey) : null
+        const expectedKeyArray = applicationServerKey
+
+        const keysMatch = currentKeyArray !== null &&
+          currentKeyArray.length === expectedKeyArray.length &&
+          currentKeyArray.every((value, index) => value === expectedKeyArray[index])
+
+        if (!keysMatch) {
+          const { error: deleteError } = await db()
+            .from('push_subscriptions')
+            .delete()
+            .eq('user_id', userId)
+            .eq('endpoint', existingSubscription.endpoint)
+
+          if (deleteError) throw deleteError
+
+          await existingSubscription.unsubscribe()
+          subscription = null
+        }
+      }
+
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey as BufferSource,
+        })
+      }      
+const serialized = subscription.toJSON()
       if (!serialized.keys?.p256dh || !serialized.keys?.auth) throw new Error('Браузер не вернул ключи push-подписки. Попробуй ещё раз.')
       const { error: saveError } = await db().from('push_subscriptions').upsert({
         user_id: userId,
