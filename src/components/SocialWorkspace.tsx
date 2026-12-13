@@ -1,0 +1,152 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import type { ProfileRow } from '@/types/database'
+
+type Area = 'home' | 'explore' | 'messages' | 'notifications' | 'profile' | 'settings'
+type Post = { id: string; author_id: string; body: string; image_path: string | null; created_at: string; profiles: ProfileRow; likes?: { user_id: string }[]; comments?: Comment[] }
+type Comment = { id: string; post_id: string; user_id: string; body: string; created_at: string; profiles: ProfileRow }
+type Person = ProfileRow & { followed?: boolean }
+type Notice = { id: string; kind: string; actor_id: string; post_id: string | null; created_at: string; read_at: string | null; actor: ProfileRow }
+type Conversation = { id: string; title: string | null; is_group: boolean; updated_at: string; members: { user_id: string; profiles: ProfileRow }[]; last_message?: { body: string } }
+const db = () => supabase as any
+const err = (e: unknown) => e instanceof Error ? e.message : 'Не удалось выполнить действие.'
+const time = (value: string) => new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+
+function Avatar({ profile, size = 38 }: { profile?: ProfileRow | null; size?: number }) {
+  const [url, setUrl] = useState('')
+  useEffect(() => { let live = true; if (!profile?.avatar_path || !supabase) { setUrl(''); return () => { live = false } }; supabase.storage.from('avatars').createSignedUrl(profile.avatar_path, 1800).then(({ data }) => { if (live) setUrl(data?.signedUrl ?? '') }); return () => { live = false } }, [profile?.avatar_path])
+  return <span className="k-avatar" style={{ width: size, height: size }}>{url ? <img src={url} alt="" /> : (profile?.display_name || 'K').slice(0, 1).toUpperCase()}</span>
+}
+
+export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: { user: { id: string }; profile: ProfileRow; area: Area; onAreaChange: (area: Area) => void; onEdit: () => void }) {
+  const [posts, setPosts] = useState<Post[]>([])
+  const [people, setPeople] = useState<Person[]>([])
+  const [peopleLoading, setPeopleLoading] = useState(false)
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [activeConversation, setActiveConversation] = useState<string>('')
+  const [messages, setMessages] = useState<any[]>([])
+  const [messageText, setMessageText] = useState('')
+  const [search, setSearch] = useState('')
+  const [draft, setDraft] = useState('')
+  const [postImage, setPostImage] = useState<File | null>(null)
+  const [commentDraft, setCommentDraft] = useState<Record<string, string>>({})
+  const [commentOpen, setCommentOpen] = useState<string>('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [myRole, setMyRole] = useState('member')
+  const [showCompose, setShowCompose] = useState(false)
+  const [newChatUser, setNewChatUser] = useState('')
+  const [postQuery, setPostQuery] = useState('')
+
+  const loadPosts = useCallback(async () => {
+    const { data, error: e } = await db().from('posts').select('*, profiles!posts_author_id_fkey(*), likes(user_id), comments(id,post_id,user_id,body,created_at,profiles(*))').is('deleted_at', null).order('created_at', { ascending: false }).limit(50)
+    if (e) throw e
+    setPosts((data || []).filter((p: any) => p.profiles && (p.profiles.visibility === 'public' || p.author_id === user.id)))
+  }, [user.id])
+  const loadPeople = useCallback(async (term = '') => {
+    const cleanTerm = term.trim().replace(/^@/, '').replace(/[%,()]/g, '').slice(0, 40)
+    const baseQuery = () => db().from('profiles').select('*')
+      .eq('visibility', 'public')
+      .neq('id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(40)
+
+    let data: Person[] = []
+    if (cleanTerm) {
+      // Query username and display name separately. This avoids fragile raw
+      // PostgREST .or() expressions and makes searches with @username work.
+      const [byUsername, byDisplayName] = await Promise.all([
+        baseQuery().ilike('username', `%${cleanTerm}%`),
+        baseQuery().ilike('display_name', `%${cleanTerm}%`),
+      ])
+      if (byUsername.error) throw byUsername.error
+      if (byDisplayName.error) throw byDisplayName.error
+      const unique = new Map<string, Person>()
+      for (const person of [...(byUsername.data || []), ...(byDisplayName.data || [])] as Person[]) {
+        unique.set(person.id, person)
+      }
+      data = [...unique.values()]
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 40)
+    } else {
+      const result = await baseQuery()
+      if (result.error) throw result.error
+      data = (result.data || []) as Person[]
+    }
+
+    const ids = data.map((person) => person.id)
+    const follows = ids.length
+      ? await db().from('follows').select('following_id,status').eq('follower_id', user.id).in('following_id', ids)
+      : { data: [], error: null }
+    if (follows.error) throw follows.error
+    const followed = new Map<string, boolean>((follows.data || []).map((f: any): [string, boolean] => [String(f.following_id), f.status === 'accepted']))
+    setPeople(data.map((person) => ({ ...person, followed: followed.get(person.id) === true })))
+  }, [user.id])
+  const loadNotices = useCallback(async () => {
+    const { data, error: e } = await db().from('notifications').select('*, actor:profiles!notifications_actor_id_fkey(*)').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50)
+    if (e) throw e
+    setNotices(data || [])
+  }, [user.id])
+  const loadConversations = useCallback(async () => {
+    const { data, error: e } = await db().from('conversation_members').select('conversation:conversations(*, members:conversation_members(user_id, profiles(*)))').eq('user_id', user.id)
+    if (e) throw e
+    const rows = (data || []).map((x: any) => x.conversation).filter(Boolean)
+    setConversations(rows)
+    if (!activeConversation && rows[0]) setActiveConversation(rows[0].id)
+  }, [user.id, activeConversation])
+  const loadMessages = useCallback(async (id: string) => {
+    if (!id) { setMessages([]); return }
+    const { data, error: e } = await db().from('messages').select('*, profiles(*)').eq('conversation_id', id).order('created_at', { ascending: true }).limit(100)
+    if (e) throw e
+    setMessages(data || [])
+    await db().from('messages').update({ read_at: new Date().toISOString() }).eq('conversation_id', id).neq('sender_id', user.id).is('read_at', null)
+  }, [user.id])
+  useEffect(() => { let live = true; (async () => { try { const { data } = await db().from('user_roles').select('role').eq('user_id', user.id).maybeSingle(); if (live) setMyRole(data?.role || 'member'); await loadPosts(); await loadPeople(); await loadNotices(); await loadConversations() } catch (e) { if (live) setError(err(e)) } })(); return () => { live = false } }, [user.id, loadPosts, loadPeople, loadNotices, loadConversations])
+  useEffect(() => { if (area === 'messages' && activeConversation) void loadMessages(activeConversation).catch(e => setError(err(e))) }, [area, activeConversation, loadMessages])
+  useEffect(() => { if (!supabase) return; const channel = supabase.channel(`kore-live-${user.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => { void loadPosts().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => { void loadNotices().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => { if (payload.new && (payload.new as any).conversation_id === activeConversation) void loadMessages(activeConversation).catch(() => {}) }).subscribe(); return () => { void supabase?.removeChannel(channel) } }, [user.id, activeConversation, loadPosts, loadNotices, loadMessages])
+
+  async function searchPeople() {
+    setPeopleLoading(true)
+    setError('')
+    try {
+      await loadPeople(search)
+    } catch (e) {
+      setError(err(e))
+    } finally {
+      setPeopleLoading(false)
+    }
+  }
+
+  async function createPost(e: FormEvent) { e.preventDefault(); if (!draft.trim()) return; setBusy(true); setError(''); try { let image_path: string | null = null; if (postImage) { if (!['image/jpeg','image/png','image/webp'].includes(postImage.type) || postImage.size > 5 * 1024 * 1024) throw new Error('Изображение должно быть JPG, PNG или WebP и не больше 5 МБ.'); const ext = postImage.type.split('/')[1]; image_path = `${user.id}/${crypto.randomUUID()}.${ext}`; const { error: uploadError } = await supabase!.storage.from('post-media').upload(image_path, postImage, { contentType: postImage.type, upsert: false }); if (uploadError) throw uploadError; } const { error: e2 } = await db().from('posts').insert({ author_id: user.id, body: draft.trim(), image_path }); if (e2) throw e2; setDraft(''); setPostImage(null); setShowCompose(false); await loadPosts() } catch (e) { setError(err(e)) } finally { setBusy(false) } }
+  async function toggleLike(post: Post) { const liked = post.likes?.some(x => x.user_id === user.id); const { error: e } = liked ? await db().from('likes').delete().eq('post_id', post.id).eq('user_id', user.id) : await db().from('likes').insert({ post_id: post.id, user_id: user.id }); if (e) setError(err(e)); else await loadPosts() }
+  async function addComment(postId: string) { const body = commentDraft[postId]?.trim(); if (!body) return; const { error: e } = await db().from('comments').insert({ post_id: postId, user_id: user.id, body }); if (e) setError(err(e)); else { setCommentDraft(v => ({ ...v, [postId]: '' })); await loadPosts() } }
+  async function follow(person: Person) { const existing = await db().from('follows').select('id').eq('follower_id', user.id).eq('following_id', person.id).maybeSingle(); const result = existing.data ? await db().from('follows').delete().eq('id', existing.data.id) : await db().from('follows').insert({ follower_id: user.id, following_id: person.id, status: 'accepted' }); if (result.error) setError(err(result.error)); else await loadPeople(search) }
+  async function report(targetType: string, targetId: string) { const reason = window.prompt('Почему ты отправляешь жалобу?'); if (!reason?.trim()) return; const { error: e } = await db().from('reports').insert({ reporter_id: user.id, target_type: targetType, target_id: targetId, reason: reason.trim() }); setError(e ? err(e) : 'Жалоба отправлена модераторам.') }
+  async function block(personId: string) { const { error: e } = await db().from('blocks').insert({ blocker_id: user.id, blocked_id: personId }); if (e) setError(err(e)); else { setPeople(v => v.filter(p => p.id !== personId)); setPosts(v => v.filter(p => p.author_id !== personId)) } }
+  async function startChat() { const person = people.find(p => p.username === newChatUser.replace(/^@/, '').trim()); if (!person) return setError('Сначала найди пользователя во вкладке «Обзор».'); setBusy(true); try { const { data, error: e } = await db().rpc('kore_create_direct_conversation', { other_user_id: person.id }); if (e) throw e; await loadConversations(); setActiveConversation(data); onAreaChange('messages'); setNewChatUser('') } catch (e) { setError(err(e)) } finally { setBusy(false) } }
+  async function startGroupChat() { const title = window.prompt('Название группового чата?'); if (!title?.trim()) return; const names = window.prompt('Username участников через запятую (без @).'); if (!names?.trim()) return; const selected = names.split(',').map(x => x.trim().replace(/^@/, '').toLowerCase()).filter(Boolean); const ids = selected.map(name => people.find(p => p.username === name)?.id).filter(Boolean); if (ids.length !== selected.length || ids.length < 2) return setError('Не все участники найдены. Найди их во вкладке «Обзор» и повтори. Для группы нужно минимум два других участника.'); setBusy(true); try { const { data, error: e } = await db().rpc('kore_create_group_conversation', { group_title: title.trim(), member_user_ids: ids }); if (e) throw e; await loadConversations(); setActiveConversation(data); onAreaChange('messages') } catch (e) { setError(err(e)) } finally { setBusy(false) } }
+  async function sendMessage(e: FormEvent) { e.preventDefault(); if (!messageText.trim() || !activeConversation) return; const body = messageText.trim(); setMessageText(''); const { error: e2 } = await db().from('messages').insert({ conversation_id: activeConversation, sender_id: user.id, body }); if (e2) { setError(err(e2)); setMessageText(body) } else await loadMessages(activeConversation) }
+  async function markAllRead() { const { error: e } = await db().from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', user.id).is('read_at', null); if (e) setError(err(e)); else await loadNotices() }
+  async function deletePost(postId: string) { if (!window.confirm('Удалить публикацию?')) return; const { error: e } = await db().from('posts').update({ deleted_at: new Date().toISOString() }).eq('id', postId).eq('author_id', user.id); if (e) setError(err(e)); else await loadPosts() }
+
+  const unread = notices.filter(n => !n.read_at).length
+  const title = ({ home: 'Лента', explore: 'Открывай новое', messages: 'Сообщения', notifications: 'Уведомления', profile: 'Мой профиль', settings: 'Настройки' } as Record<Area, string>)[area]
+  const visiblePosts = useMemo(() => area === 'profile' ? posts.filter(p => p.author_id === user.id) : posts, [area, posts, user.id])
+
+  return <div className="social-workspace">
+    <header className="social-heading"><div><div className="eyebrow">KORE COMMUNITY</div><h1>{title}<span>.</span></h1></div><div className="social-heading-actions"><button className="social-icon" onClick={() => onAreaChange('notifications')} aria-label="Уведомления"><Bell size={18}/>{unread > 0 && <i/>}</button><button className="social-create" onClick={() => setShowCompose(true)}><Plus size={17}/> Создать</button></div></header>
+    {error && <div className="social-alert"><span>{error}</span><button onClick={() => setError('')}><X size={15}/></button></div>}
+    {area === 'home' || area === 'profile' ? <div className="social-feed">{area === 'home' && <section className="home-welcome"><div className="home-welcome-copy"><span>РАДЫ ТЕБЯ ВИДЕТЬ, {profile.display_name.toUpperCase()}</span><h2>Твоя лента.<br/><em>Твои люди.</em></h2><p>Делись тем, что важно, открывай новые знакомства и оставайся на связи.</p><button className="home-welcome-action" onClick={() => setShowCompose(true)}><Plus size={16}/> Создать публикацию</button></div><div className="home-welcome-mark" aria-hidden="true"><span>K</span><i/><b/></div></section>}{area === 'profile' && <div className="social-own-profile"><Avatar profile={profile} size={64}/><div><h2>{profile.display_name}</h2><span>@{profile.username}</span><p>{profile.bio || 'Пока ничего не рассказал о себе.'}</p><small>{profile.visibility === 'public' ? 'Публичный профиль' : 'Приватный профиль'}</small></div><button className="social-secondary" onClick={onEdit}>Изменить профиль</button></div>}{area === 'home' && <form className="social-composer" onSubmit={createPost}><Avatar profile={profile}/><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём думаешь?" maxLength={3000}/><button className="social-send" disabled={!draft.trim() || busy}><Send size={16}/></button></form>}{visiblePosts.length === 0 && <div className="social-empty"><SparklesFallback/><h3>{area === 'profile' ? 'Пока нет публикаций' : 'Лента пока пуста'}</h3><p>{area === 'profile' ? 'Твои публикации появятся здесь.' : 'Подпишись на интересных людей или создай первую публикацию.'}</p><button className="social-secondary" onClick={() => area === 'profile' ? setShowCompose(true) : onAreaChange('explore')}>{area === 'profile' ? 'Создать публикацию' : 'Найти людей'}</button></div>}{visiblePosts.map(post => <article className="social-post" key={post.id}><div className="social-post-head"><Avatar profile={post.profiles}/><div className="social-author"><strong>{post.profiles.display_name}</strong><span>@{post.profiles.username} · {time(post.created_at)}</span></div><button className="social-more" title="Пожаловаться" onClick={() => void report('post', post.id)}><MoreHorizontal size={19}/></button>{post.author_id === user.id && <button className="social-more" title="Удалить" onClick={() => void deletePost(post.id)}><Trash2 size={16}/></button>}</div>{post.body && <p className="social-post-body">{post.body}</p>}{post.image_path && <SocialPostImage path={post.image_path}/>}<div className="social-post-actions"><button className={post.likes?.some(x => x.user_id === user.id) ? 'liked' : ''} onClick={() => void toggleLike(post)}><Heart size={17}/>{post.likes?.length || 0}</button><button onClick={() => setCommentOpen(commentOpen === post.id ? '' : post.id)}><MessageCircle size={17}/>{post.comments?.length || 0}</button><button onClick={() => void report('post', post.id)}><ShieldAlert size={16}/>Пожаловаться</button></div>{commentOpen === post.id && <div className="social-comments">{post.comments?.map(c => <div className="social-comment" key={c.id}><Avatar profile={c.profiles} size={28}/><div><strong>{c.profiles.display_name}</strong><p>{c.body}</p></div></div>)}<form onSubmit={e => { e.preventDefault(); void addComment(post.id) }}><input value={commentDraft[post.id] || ''} onChange={e => setCommentDraft(v => ({ ...v, [post.id]: e.target.value }))} placeholder="Написать комментарий…" maxLength={1000}/><button disabled={!commentDraft[post.id]?.trim()}><Send size={15}/></button></form></div>}</article>)}</div> : null}
+    {area === 'explore' && <section className="social-section"><div className="social-search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void searchPeople() } }} placeholder="Найти людей по имени или @username"/><button onClick={() => void searchPeople()} disabled={peopleLoading}>{peopleLoading ? 'Ищем…' : 'Найти'}</button></div><div className="social-search"><Search size={17}/><input value={postQuery} onChange={e => setPostQuery(e.target.value)} placeholder="Найти публикации по тексту"/></div>{postQuery.trim() && <div className="social-search-results">{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).map(p => <article key={p.id}><strong>{p.profiles.display_name} · @{p.profiles.username}</strong><p>{p.body}</p><small>{time(p.created_at)}</small></article>)}{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).length === 0 && <p>Публикаций с таким текстом пока нет.</p>}</div>}<div className="social-people">{people.map(p => <article className="social-person" key={p.id}><Avatar profile={p} size={44}/><div><strong>{p.display_name}</strong><span>@{p.username}</span><p>{p.bio || 'Участник Kore'}</p></div><button className={p.followed ? 'social-secondary' : 'social-follow'} onClick={() => void follow(p)}>{p.followed ? 'Вы подписаны' : <><UserPlus size={15}/> Подписаться</>}</button><button className="social-more" title="Заблокировать" onClick={() => void block(p.id)}><Lock size={15}/></button></article>)}{people.length === 0 && <div className="social-empty"><Users size={24}/><h3>Пока никого не найдено</h3><p>Попробуй изменить поисковый запрос.</p></div>}</div></section>}
+    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => void startGroupChat()} disabled={busy} title="Групповой чат"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong><p>{m.body}</p><small>{time(m.created_at)}</small></div>)}</div><form onSubmit={sendMessage}><input value={messageText} onChange={e => setMessageText(e.target.value)} placeholder="Написать сообщение…" maxLength={4000}/><button disabled={!messageText.trim()}><Send size={17}/></button></form></> : <div className="social-empty"><MessageCircle size={25}/><h3>Выбери диалог</h3><p>Начни новый разговор по username участника.</p></div>}</div></section>}
+    {area === 'notifications' && <section className="social-section"><div className="social-section-title"><p>События, связанные с твоим аккаунтом.</p><button className="social-secondary" onClick={() => void markAllRead()}>Отметить всё прочитанным</button></div>{notices.map(n => <article className={`social-notice${n.read_at ? '' : ' unread'}`} key={n.id}><Avatar profile={n.actor} size={40}/><div><strong>{n.actor?.display_name || 'Участник Kore'}</strong><p>{({ follow: 'подписался на тебя', like: 'оценил твою публикацию', comment: 'прокомментировал публикацию', message: 'отправил тебе сообщение' } as Record<string,string>)[n.kind] || 'новое событие'}</p><small>{time(n.created_at)}</small></div></article>)}{notices.length === 0 && <div className="social-empty"><Bell size={24}/><h3>Пока тихо</h3><p>Здесь появятся уведомления о взаимодействиях.</p></div>}</section>}
+    {area === 'settings' && <section className="social-section"><div className="social-own-profile"><Avatar profile={profile} size={54}/><div><h2>Настройки аккаунта</h2><span>@{profile.username}</span><p>Роль: {myRole}</p></div><button className="social-secondary" onClick={onEdit}>Профиль</button></div><div className="social-settings-row"><div><strong>Безопасность и жалобы</strong><p>Заблокированные аккаунты управляются через систему блокировок.</p></div></div>{['moderator','admin'].includes(myRole) && <Moderation userId={user.id}/>}</section>}
+    {showCompose && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowCompose(false) }}><section className="edit-modal"><div className="modal-head"><div><div className="eyebrow">SHARE A THOUGHT</div><h2>Новая публикация</h2></div><button className="icon-button" onClick={() => setShowCompose(false)}><X size={18}/></button></div><form className="edit-form" onSubmit={createPost}><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём хочешь рассказать?" rows={6} maxLength={3000}/><small>{draft.length}/3000</small><label className="upload-avatar"><ImagePlus size={15}/> {postImage ? postImage.name : 'Добавить фото'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => setPostImage(e.target.files?.[0] || null)}/></label>{postImage && <button type="button" className="social-secondary" onClick={() => setPostImage(null)}>Убрать фото</button>}<button className="primary-button full" disabled={!draft.trim() || busy}>{busy ? 'Публикуем…' : 'Опубликовать'} <Send size={16}/></button></form></section></div>}
+  </div>
+}
+function SocialPostImage({ path }: { path: string }) { const [url,setUrl]=useState(''); useEffect(()=>{let live=true; supabase!.storage.from('post-media').createSignedUrl(path,1800).then(({data}:any)=>{if(live)setUrl(data?.signedUrl||'')});return()=>{live=false}},[path]); return url ? <img className="social-post-image" src={url} alt="Изображение публикации"/> : null }
+function SparklesFallback() { return <span className="social-empty-star">✦</span> }
+function Moderation({ userId }: { userId: string }) { const [reports, setReports] = useState<any[]>([]); const [note, setNote] = useState(''); useEffect(() => { let live = true; db().from('reports').select('*, reporter:profiles!reports_reporter_id_fkey(username)').eq('status','open').order('created_at',{ascending:false}).limit(100).then(({data,error}:any)=>{if(live){setReports(data||[]);if(error)setNote(error.message)}}); return () => {live=false} }, [userId]); async function resolve(id:string,status:string){const {error}=await db().from('reports').update({status,reviewed_by:userId,reviewed_at:new Date().toISOString()}).eq('id',id);if(error)setNote(error.message);else setReports(v=>v.filter(r=>r.id!==id))} return <div className="social-moderation"><h3>Очередь жалоб</h3>{note && <p>{note}</p>}{reports.map(r=><article key={r.id}><div><strong>{r.target_type} · {r.reason}</strong><small>От @{r.reporter?.username || 'участника'} · {time(r.created_at)}</small></div><button onClick={()=>void resolve(r.id,'dismissed')}>Отклонить</button><button onClick={()=>void resolve(r.id,'resolved')}>Решено</button></article>)}{reports.length===0 && <p>Открытых жалоб нет.</p>}</div> }
