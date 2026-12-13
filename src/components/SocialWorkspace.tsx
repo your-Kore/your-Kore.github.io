@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock, SmilePlus, BellRing, Smartphone, Sticker } from 'lucide-react'
+import { Bell, Heart, MessageCircle, MoreHorizontal, Plus, Search, Send, ShieldAlert, UserPlus, Users, X, ImagePlus, Trash2, Lock, SmilePlus, BellRing, Smartphone, Sticker, ArrowDown } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import type { ProfileRow } from '@/types/database'
 
@@ -20,6 +20,34 @@ const err = (e: unknown) => {
 const time = (value: string) => new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const MESSAGE_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
 const MESSAGE_STICKERS = ['🥹', '😎', '😂', '😍', '🤗', '😭', '🎉', '💖', '🔥', '👏', '🫶', '✨', '🐱', '🐸', '🌸', '🍓']
+
+type GifCatalogItem = {
+  id: string
+  title: string
+  category: 'Привет' | 'Смешно' | 'Танцы' | 'Эмоции' | 'Настроение' | 'Животные' | 'Праздник'
+  url: string
+  attribution: string
+  license: string
+  sourceUrl: string
+}
+
+// Curated, freely reusable animated GIFs from Wikimedia Commons.
+// Every item keeps a visible attribution and a link to its original file page.
+const CHAT_GIF_CATALOG: GifCatalogItem[] = [
+  { id: 'wave', title: 'Привет!', category: 'Привет', url: 'https://upload.wikimedia.org/wikipedia/commons/5/5d/Bye-Bye1.gif', attribution: 'عراقي1', license: 'CC BY-SA 3.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Bye-Bye1.gif' },
+  { id: 'awesome', title: 'Ахаха', category: 'Смешно', url: 'https://upload.wikimedia.org/wikipedia/commons/1/13/Animated_Awesome_Face_smiley.gif', attribution: 'Oneillge2029', license: 'CC BY-SA 4.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Animated_Awesome_Face_smiley.gif' },
+  { id: 'dance', title: 'Танцую!', category: 'Танцы', url: 'https://upload.wikimedia.org/wikipedia/commons/b/bf/Smiley-Dance.gif', attribution: 'Krabat der Zauberlehrling', license: 'CC BY 3.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Smiley-Dance.gif' },
+  { id: 'sad', title: 'Грущу', category: 'Эмоции', url: 'https://upload.wikimedia.org/wikipedia/commons/2/2c/Sad_Smiley.gif', attribution: 'Ariking777', license: 'CC BY-SA 3.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Sad_Smiley.gif' },
+  { id: 'flex', title: 'Я могу!', category: 'Настроение', url: 'https://upload.wikimedia.org/wikipedia/commons/0/08/Smiley-Muskel.gif', attribution: 'Krabat der Zauberlehrling', license: 'CC BY 3.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Smiley-Muskel.gif' },
+  { id: 'sleep', title: 'Спокойной ночи', category: 'Настроение', url: 'https://upload.wikimedia.org/wikipedia/commons/8/83/Zzz.gif', attribution: 'Feedback', license: 'Public Domain', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Zzz.gif' },
+  { id: 'smile', title: 'Улыбка', category: 'Эмоции', url: 'https://upload.wikimedia.org/wikipedia/commons/7/79/Smile_animation.gif', attribution: 'Trần Nguyễn Minh Huy', license: 'CC BY-SA 3.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Smile_animation.gif' },
+  { id: 'cat-faces', title: 'Мордашки кота', category: 'Животные', url: 'https://upload.wikimedia.org/wikipedia/commons/8/81/Cat_funny_gif.gif', attribution: 'Amrutha Unni', license: 'CC BY-SA 4.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Cat_funny_gif.gif' },
+  { id: 'cat-run', title: 'Бегущий кот', category: 'Животные', url: 'https://upload.wikimedia.org/wikipedia/commons/7/74/Cartoon_Cat_Running.gif', attribution: 'Corwin', license: 'CC BY 2.5', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Cartoon_Cat_Running.gif' },
+  { id: 'kitty', title: 'Милый котик', category: 'Животные', url: 'https://upload.wikimedia.org/wikipedia/commons/7/71/Animatedkitty.gif', attribution: 'Miranda', license: 'CC BY-SA 2.5', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Animatedkitty.gif' },
+  { id: 'confetti', title: 'Поздравляю!', category: 'Праздник', url: 'https://upload.wikimedia.org/wikipedia/commons/f/fd/Wikipedia20_animated_Confetti.gif', attribution: 'Wikimedia Deutschland; Kunal Sen & Tisha Pillai', license: 'CC BY-SA 4.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:Wikipedia20_animated_Confetti.gif' },
+  { id: 'wave-hand', title: 'Машу рукой', category: 'Привет', url: 'https://upload.wikimedia.org/wikipedia/commons/6/60/WMDE_Hand_Wave.gif', attribution: 'Wikimedia Deutschland UX Team', license: 'CC BY-SA 4.0', sourceUrl: 'https://commons.wikimedia.org/wiki/File:WMDE_Hand_Wave.gif' },
+]
+const CHAT_GIF_CATEGORIES = ['Все', 'Привет', 'Смешно', 'Танцы', 'Эмоции', 'Животные', 'Праздник', 'Настроение'] as const
 
 function Avatar({ profile, size = 38 }: { profile?: ProfileRow | null; size?: number }) {
   const [url, setUrl] = useState('')
@@ -41,6 +69,11 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   const [showStickerPicker, setShowStickerPicker] = useState(false)
   const [showGifPicker, setShowGifPicker] = useState(false)
   const [gifUrl, setGifUrl] = useState('')
+  const [gifSearch, setGifSearch] = useState('')
+  const [gifCategory, setGifCategory] = useState<(typeof CHAT_GIF_CATEGORIES)[number]>('Все')
+  const messageScrollerRef = useRef<HTMLDivElement | null>(null)
+  const keepLatestMessageInView = useRef(true)
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const [reactionFor, setReactionFor] = useState<string>('')
   const [search, setSearch] = useState('')
   const [draft, setDraft] = useState('')
@@ -123,6 +156,24 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   }, [user.id])
   useEffect(() => { let live = true; (async () => { try { const { data } = await db().from('user_roles').select('role').eq('user_id', user.id).maybeSingle(); if (live) setMyRole(data?.role || 'member'); await loadPosts(); await loadPeople(); await loadNotices(); await loadConversations() } catch (e) { if (live) setError(err(e)) } })(); return () => { live = false } }, [user.id, loadPosts, loadPeople, loadNotices, loadConversations])
   useEffect(() => { if (area === 'messages' && activeConversation) void loadMessages(activeConversation).catch(e => setError(err(e))) }, [area, activeConversation, loadMessages])
+  useEffect(() => {
+    keepLatestMessageInView.current = true
+    setShowJumpToLatest(false)
+    const frame = window.requestAnimationFrame(() => {
+      const node = messageScrollerRef.current
+      if (node) node.scrollTop = node.scrollHeight
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [activeConversation])
+  useEffect(() => {
+    const node = messageScrollerRef.current
+    if (!node) return
+    if (keepLatestMessageInView.current) {
+      window.requestAnimationFrame(() => node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' }))
+    } else {
+      setShowJumpToLatest(true)
+    }
+  }, [messages])
   useEffect(() => { if (!supabase) return; const channel = supabase.channel(`kore-live-${user.id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, () => { void loadPosts().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` }, () => { void loadNotices().catch(() => {}) }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => { if (payload.new && (payload.new as any).conversation_id === activeConversation) void loadMessages(activeConversation).catch(() => {}) }).on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => { if (activeConversation) void loadMessages(activeConversation).catch(() => {}) }).subscribe(); return () => { void supabase?.removeChannel(channel) } }, [user.id, activeConversation, loadPosts, loadNotices, loadMessages])
 
   async function searchPeople() {
@@ -236,6 +287,7 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
       setMessageImage(null)
       setShowStickerPicker(false)
       setShowGifPicker(false)
+      keepLatestMessageInView.current = true
       await loadMessages(activeConversation)
     } catch (sendError) {
       setError(err(sendError))
@@ -257,7 +309,33 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     if (insertError) setError(err(insertError))
     else {
       setShowStickerPicker(false)
+      keepLatestMessageInView.current = true
       await loadMessages(activeConversation)
+    }
+  }
+
+  async function sendCatalogGif(gif: GifCatalogItem) {
+    if (!activeConversation || messageUploading) return
+    setMessageUploading(true)
+    setError('')
+    try {
+      const { error: insertError } = await db().from('messages').insert({
+        conversation_id: activeConversation,
+        sender_id: user.id,
+        body: messageText.trim(),
+        message_type: 'gif',
+        media_url: gif.url,
+      })
+      if (insertError) throw insertError
+      setMessageText('')
+      setShowGifPicker(false)
+      setGifSearch('')
+      keepLatestMessageInView.current = true
+      await loadMessages(activeConversation)
+    } catch (gifError) {
+      setError(err(gifError))
+    } finally {
+      setMessageUploading(false)
     }
   }
 
@@ -267,9 +345,9 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
     try {
       const parsed = new URL(gifUrl.trim())
       const host = parsed.hostname.toLowerCase()
-      const allowedHost = /^media\d*\.tenor\.com$/.test(host) || /^media\d*\.giphy\.com$/.test(host) || host === 'i.giphy.com'
+      const allowedHost = /^media\d*\.tenor\.com$/.test(host) || /^media\d*\.giphy\.com$/.test(host) || host === 'i.giphy.com' || host === 'commons.wikimedia.org' || host === 'upload.wikimedia.org'
       if (parsed.protocol !== 'https:' || !allowedHost || !/\.gif$/i.test(parsed.pathname)) {
-        throw new Error('Вставь прямую HTTPS-ссылку на GIF с media.tenor.com или media.giphy.com.')
+        throw new Error('Нужна HTTPS-ссылка на GIF из Tenor, Giphy или Wikimedia Commons.')
       }
       const { error: insertError } = await db().from('messages').insert({
         conversation_id: activeConversation,
@@ -282,6 +360,7 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
       setMessageText('')
       setGifUrl('')
       setShowGifPicker(false)
+      keepLatestMessageInView.current = true
       await loadMessages(activeConversation)
     } catch (gifError) {
       setError(err(gifError))
@@ -329,16 +408,39 @@ export function SocialWorkspace({ user, profile, area, onAreaChange, onEdit }: {
   const unread = notices.filter(n => !n.read_at).length
   const title = ({ home: 'Лента', explore: 'Открывай новое', messages: 'Сообщения', notifications: 'Уведомления', profile: 'Мой профиль', settings: 'Настройки' } as Record<Area, string>)[area]
   const visiblePosts = useMemo(() => area === 'profile' ? posts.filter(p => p.author_id === user.id) : posts, [area, posts, user.id])
+  const visibleChatGifs = useMemo(() => {
+    const query = gifSearch.trim().toLocaleLowerCase('ru')
+    return CHAT_GIF_CATALOG.filter(gif => (gifCategory === 'Все' || gif.category === gifCategory) && (!query || `${gif.title} ${gif.category} ${gif.attribution}`.toLocaleLowerCase('ru').includes(query)))
+  }, [gifSearch, gifCategory])
+  const selectedConversation = conversations.find(conversation => conversation.id === activeConversation)
+  const selectedChatProfile = selectedConversation?.members?.find(member => member.user_id !== user.id)?.profiles
+  const selectedChatTitle = selectedConversation?.is_group ? (selectedConversation.title || 'Групповой чат') : (selectedChatProfile?.display_name || 'Личный чат')
+  const selectedChatSubtitle = selectedConversation?.is_group ? `${selectedConversation.members?.length || 0} участников` : (selectedChatProfile?.username ? `@${selectedChatProfile.username}` : 'Личная переписка')
+
+  function handleMessageScroll() {
+    const node = messageScrollerRef.current
+    if (!node) return
+    const atLatest = node.scrollHeight - node.scrollTop - node.clientHeight < 110
+    keepLatestMessageInView.current = atLatest
+    setShowJumpToLatest(!atLatest)
+  }
+  function jumpToLatestMessage() {
+    const node = messageScrollerRef.current
+    if (!node) return
+    keepLatestMessageInView.current = true
+    setShowJumpToLatest(false)
+    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+  }
 
   return <div className="social-workspace">
     <header className="social-heading"><div><div className="eyebrow">KORE COMMUNITY</div><h1>{title}<span>.</span></h1></div><div className="social-heading-actions"><button className="social-icon" onClick={() => onAreaChange('notifications')} aria-label="Уведомления"><Bell size={18}/>{unread > 0 && <i/>}</button><button className="social-create" onClick={() => setShowCompose(true)}><Plus size={17}/> Создать</button></div></header>
     {error && <div className="social-alert"><span>{error}</span><button onClick={() => setError('')}><X size={15}/></button></div>}
     {area === 'home' || area === 'profile' ? <div className="social-feed">{area === 'home' && <section className="home-welcome"><div className="home-welcome-copy"><span>РАДЫ ТЕБЯ ВИДЕТЬ, {profile.display_name.toUpperCase()}</span><h2>Твоя лента.<br/><em>Твои люди.</em></h2><p>Делись тем, что важно, открывай новые знакомства и оставайся на связи.</p><button className="home-welcome-action" onClick={() => setShowCompose(true)}><Plus size={16}/> Создать публикацию</button></div><div className="home-welcome-mark" aria-hidden="true"><span>K</span><i/><b/></div></section>}{area === 'profile' && <div className="social-own-profile"><Avatar profile={profile} size={64}/><div><h2>{profile.display_name}</h2><span>@{profile.username}</span><p>{profile.bio || 'Пока ничего не рассказал о себе.'}</p><small>{profile.visibility === 'public' ? 'Публичный профиль' : 'Приватный профиль'}</small></div><button className="social-secondary" onClick={onEdit}>Изменить профиль</button></div>}{area === 'home' && <form className="social-composer" onSubmit={createPost}><Avatar profile={profile}/><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="О чём думаешь?" maxLength={3000}/><button className="social-send" disabled={!draft.trim() || busy}><Send size={16}/></button></form>}{visiblePosts.length === 0 && <div className="social-empty"><SparklesFallback/><h3>{area === 'profile' ? 'Пока нет публикаций' : 'Лента пока пуста'}</h3><p>{area === 'profile' ? 'Твои публикации появятся здесь.' : 'Подпишись на интересных людей или создай первую публикацию.'}</p><button className="social-secondary" onClick={() => area === 'profile' ? setShowCompose(true) : onAreaChange('explore')}>{area === 'profile' ? 'Создать публикацию' : 'Найти людей'}</button></div>}{visiblePosts.map(post => <article className="social-post" key={post.id}><div className="social-post-head"><Avatar profile={post.profiles}/><div className="social-author"><strong>{post.profiles.display_name}</strong><span>@{post.profiles.username} · {time(post.created_at)}</span></div><button className="social-more" title="Пожаловаться" onClick={() => void report('post', post.id)}><MoreHorizontal size={19}/></button>{post.author_id === user.id && <button className="social-more" title="Удалить" onClick={() => void deletePost(post)}><Trash2 size={16}/></button>}</div>{post.body && <p className="social-post-body">{post.body}</p>}{post.image_path && <SocialPostImage path={post.image_path}/>}<div className="social-post-actions"><button className={post.likes?.some(x => x.user_id === user.id) ? 'liked' : ''} onClick={() => void toggleLike(post)}><Heart size={17}/>{post.likes?.length || 0}</button><button onClick={() => setCommentOpen(commentOpen === post.id ? '' : post.id)}><MessageCircle size={17}/>{post.comments?.length || 0}</button><button onClick={() => void report('post', post.id)}><ShieldAlert size={16}/>Пожаловаться</button></div>{commentOpen === post.id && <div className="social-comments">{post.comments?.map(c => <div className="social-comment" key={c.id}><Avatar profile={c.profiles} size={28}/><div><strong>{c.profiles.display_name}</strong><p>{c.body}</p></div></div>)}<form onSubmit={e => { e.preventDefault(); void addComment(post.id) }}><input value={commentDraft[post.id] || ''} onChange={e => setCommentDraft(v => ({ ...v, [post.id]: e.target.value }))} placeholder="Написать комментарий…" maxLength={1000}/><button disabled={!commentDraft[post.id]?.trim()}><Send size={15}/></button></form></div>}</article>)}</div> : null}
     {area === 'explore' && <section className="social-section"><div className="explore-toolbar"><div><h2>Люди Kore</h2><p>Находи знакомых, начинай личные переписки и собирай друзей в группы.</p></div><button className="social-create" onClick={() => setShowGroupCreate(true)} disabled={busy}><Users size={16}/> Создать группу</button></div><div className="social-search"><Search size={17}/><input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void searchPeople() } }} placeholder="Найти людей по имени или @username"/><button onClick={() => void searchPeople()} disabled={peopleLoading}>{peopleLoading ? 'Ищем…' : 'Найти'}</button></div><div className="social-search"><Search size={17}/><input value={postQuery} onChange={e => setPostQuery(e.target.value)} placeholder="Найти публикации по тексту"/></div>{postQuery.trim() && <div className="social-search-results">{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).map(p => <article key={p.id}><strong>{p.profiles.display_name} · @{p.profiles.username}</strong><p>{p.body}</p><small>{time(p.created_at)}</small></article>)}{posts.filter(p => p.body.toLowerCase().includes(postQuery.toLowerCase())).length === 0 && <p>Публикаций с таким текстом пока нет.</p>}</div>}<div className="social-people">{people.map(p => <article className="social-person" key={p.id}><Avatar profile={p} size={44}/><div className="social-person-info"><strong>{p.display_name}</strong><span>@{p.username}</span><p>{p.bio || 'Участник Kore'}</p></div><div className="social-person-actions"><button className="social-message-action" onClick={() => void startDirectChat(p)} disabled={busy}><MessageCircle size={15}/> Написать</button><button className={p.followed ? 'social-secondary' : 'social-follow'} onClick={() => void follow(p)}>{p.followed ? 'Вы подписаны' : <><UserPlus size={15}/> Подписаться</>}</button></div><button className="social-more" title="Заблокировать" onClick={() => void block(p.id)}><Lock size={15}/></button></article>)}{people.length === 0 && <div className="social-empty"><Users size={24}/><h3>Пока никого не найдено</h3><p>Попробуй изменить поисковый запрос.</p></div>}</div></section>}
-    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-messages">{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong>{m.message_type === 'sticker' && <div className="chat-sticker" role="img" aria-label="Стикер">{m.sticker_code || '✨'}</div>}{m.media_path && <ChatMedia path={m.media_path} animated={m.message_type === 'gif'}/>}{m.media_url && <img className="chat-media chat-media-gif" src={m.media_url} alt="GIF" loading="lazy" referrerPolicy="no-referrer"/>}{m.body && <p>{m.body}</p>}<small>{time(m.created_at)}</small><div className="message-reaction-row">{Object.entries((m.reactions || []).reduce((counts: Record<string, number>, reaction: MessageReaction) => { counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1; return counts }, {})).map(([emoji, count]) => <button type="button" key={emoji} className={(m.reactions || []).some((reaction: MessageReaction) => reaction.user_id === user.id && reaction.emoji === emoji) ? 'message-reaction-chip active' : 'message-reaction-chip'} onClick={() => void toggleMessageReaction(m.id, emoji)}>{emoji}<span>{count as number}</span></button>)}<button type="button" className="message-add-reaction" onClick={() => setReactionFor(reactionFor === m.id ? '' : m.id)} aria-label="Добавить реакцию"><SmilePlus size={14}/></button></div>{reactionFor === m.id && <div className="message-reaction-picker">{MESSAGE_REACTIONS.map(emoji => <button type="button" key={emoji} onClick={() => void toggleMessageReaction(m.id, emoji)} aria-label={`Поставить реакцию ${emoji}`}>{emoji}</button>)}</div>}</div>)}</div><div className="chat-compose-area">
+    {area === 'messages' && <section className="social-chat"><aside><div className="social-chat-new"><input value={newChatUser} onChange={e => setNewChatUser(e.target.value)} placeholder="username для нового чата"/><button onClick={() => void startChat()} disabled={busy} title="Личный чат"><Plus size={16}/></button><button onClick={() => setShowGroupCreate(true)} disabled={busy} title="Создать группу"><Users size={16}/></button></div>{conversations.map(c => { const other = c.members?.find(m => m.user_id !== user.id)?.profiles; return <button key={c.id} className={activeConversation === c.id ? 'social-chat-item active' : 'social-chat-item'} onClick={() => setActiveConversation(c.id)}><Avatar profile={other} size={36}/><span><strong>{c.is_group ? c.title || 'Группа' : other?.display_name || 'Диалог'}</strong><small>{c.is_group ? `${c.members?.length || 0} участников` : `@${other?.username || ''}`}</small></span></button> })}</aside><div className="social-chat-body">{activeConversation ? <><div className="social-chat-topbar"><div className="social-chat-topbar-person">{selectedConversation?.is_group ? <span className="chat-group-avatar"><Users size={18}/></span> : <Avatar profile={selectedChatProfile} size={38}/>}<span><strong>{selectedChatTitle}</strong><small>{selectedChatSubtitle}</small></span></div><div className="chat-connection-label"><i/> Kore Messenger</div></div><div className="chat-messages-wrap"><div className="social-chat-messages" ref={messageScrollerRef} onScroll={handleMessageScroll}>{messages.map(m => <div className={m.sender_id === user.id ? 'social-bubble mine' : 'social-bubble'} key={m.id}><strong>{m.sender_id === user.id ? 'Ты' : m.profiles?.display_name}</strong>{m.message_type === 'sticker' && <div className="chat-sticker" role="img" aria-label="Стикер">{m.sticker_code || '✨'}</div>}{m.media_path && <ChatMedia path={m.media_path} animated={m.message_type === 'gif'}/>}{m.media_url && <img className="chat-media chat-media-gif" src={m.media_url} alt="GIF" loading="lazy" referrerPolicy="no-referrer"/>}{m.body && <p>{m.body}</p>}<small>{time(m.created_at)}</small><div className="message-reaction-row">{Object.entries((m.reactions || []).reduce((counts: Record<string, number>, reaction: MessageReaction) => { counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1; return counts }, {})).map(([emoji, count]) => <button type="button" key={emoji} className={(m.reactions || []).some((reaction: MessageReaction) => reaction.user_id === user.id && reaction.emoji === emoji) ? 'message-reaction-chip active' : 'message-reaction-chip'} onClick={() => void toggleMessageReaction(m.id, emoji)}>{emoji}<span>{count as number}</span></button>)}<button type="button" className="message-add-reaction" onClick={() => setReactionFor(reactionFor === m.id ? '' : m.id)} aria-label="Добавить реакцию"><SmilePlus size={14}/></button></div>{reactionFor === m.id && <div className="message-reaction-picker">{MESSAGE_REACTIONS.map(emoji => <button type="button" key={emoji} onClick={() => void toggleMessageReaction(m.id, emoji)} aria-label={`Поставить реакцию ${emoji}`}>{emoji}</button>)}</div>}</div>)}</div>{showJumpToLatest && <button type="button" className="chat-scroll-bottom" onClick={jumpToLatestMessage} title="К последнему сообщению" aria-label="Перейти к последнему сообщению"><ArrowDown size={19}/></button>}</div><div className="chat-compose-area">
                 {messageImage && <div className="chat-attachment-preview"><ImagePlus size={15}/><span>{messageImage.name}</span><button type="button" onClick={() => setMessageImage(null)} aria-label="Убрать вложение"><X size={14}/></button></div>}
                 {showStickerPicker && <div className="chat-sticker-picker" aria-label="Выбрать стикер">{MESSAGE_STICKERS.map(sticker => <button type="button" key={sticker} onClick={() => void sendSticker(sticker)} aria-label={`Отправить стикер ${sticker}`}>{sticker}</button>)}</div>}
-                {showGifPicker && <form className="chat-gif-picker" onSubmit={sendGif}><div><strong>Отправить GIF</strong><small>Вставь прямую ссылку на GIF из Tenor или Giphy (.gif).</small></div><input type="url" value={gifUrl} onChange={e => setGifUrl(e.target.value)} placeholder="https://media.tenor.com/…/image.gif" required/><button type="submit" disabled={!gifUrl.trim() || messageUploading}>Отправить GIF</button></form>}
+                {showGifPicker && <div className="chat-gif-picker" aria-label="Выбрать GIF"><div className="chat-gif-picker-head"><div><strong>GIF для переписки</strong><small>Выбери анимацию и нажми на неё, чтобы отправить.</small></div><input type="search" value={gifSearch} onChange={e => setGifSearch(e.target.value)} placeholder="Поиск GIF…" aria-label="Поиск GIF"/></div><div className="chat-gif-categories">{CHAT_GIF_CATEGORIES.map(category => <button type="button" key={category} className={gifCategory === category ? 'active' : ''} onClick={() => setGifCategory(category)}>{category}</button>)}</div><div className="chat-gif-grid">{visibleChatGifs.map(gif => <article className="chat-gif-tile" key={gif.id}><button type="button" className="chat-gif-send" onClick={() => void sendCatalogGif(gif)} disabled={messageUploading} title={`Отправить GIF: ${gif.title}`}><img src={gif.url} alt={gif.title} loading="lazy" referrerPolicy="no-referrer"/><strong>{gif.title}</strong></button><a href={gif.sourceUrl} target="_blank" rel="noreferrer">{gif.attribution} · {gif.license}</a></article>)}{visibleChatGifs.length === 0 && <p className="chat-gif-empty">Ничего не найдено. Попробуй другое слово.</p>}</div><details className="chat-gif-manual"><summary>Добавить свою GIF-ссылку</summary><form onSubmit={sendGif}><input type="url" value={gifUrl} onChange={e => setGifUrl(e.target.value)} placeholder="HTTPS-ссылка на GIF из Tenor, Giphy или Commons" required/><button type="submit" disabled={!gifUrl.trim() || messageUploading}>Отправить ссылку</button></form></details><small className="chat-gif-credit">Подборка с Wikimedia Commons. Открывай ссылку под GIF, чтобы посмотреть автора и условия лицензии.</small></div>}
                 <form className="chat-composer" onSubmit={sendMessage}>
                   <label className="chat-tool-button" title="Прикрепить фото или GIF"><ImagePlus size={18}/><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => { setMessageImage(e.target.files?.[0] || null); e.currentTarget.value = ''; setShowGifPicker(false); setShowStickerPicker(false) }}/></label>
                   <button type="button" className={showStickerPicker ? 'chat-tool-button active' : 'chat-tool-button'} onClick={() => { setShowStickerPicker(value => !value); setShowGifPicker(false) }} title="Стикеры"><Sticker size={18}/></button>
