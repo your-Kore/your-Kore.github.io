@@ -1562,3 +1562,145 @@ img, video { max-width: 100%; }
   .chat-compose-area { max-height: min(44dvh, 340px); }
   .chat-scroll-bottom { right: 12px; bottom: 12px; width: 38px; height: 38px; }
 }
+
+/* Mobile GIF picker: roomy bottom-sheet layout, independent from the chat composer. */
+@media (max-width: 720px) {
+  /* Allow the fixed picker to rise above the chat's clipped message panel. */
+  .social-chat {
+    contain: none;
+  }
+
+  .chat-gif-picker {
+    position: fixed !important;
+    z-index: 1200;
+    inset-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 760px;
+    height: min(76dvh, 680px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px);
+    min-height: min(340px, calc(100dvh - 20px));
+    margin-inline: auto;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .58), 0 0 0 100vmax rgba(2, 6, 14, .48);
+    background: #111a2a;
+  }
+
+  .chat-gif-picker-head {
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .chat-gif-picker-head strong {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .chat-gif-picker-head small {
+    font-size: 12px;
+  }
+
+  .chat-gif-picker-head input {
+    min-height: 46px;
+    padding: 10px 13px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+
+  .chat-gif-categories {
+    flex: 0 0 auto;
+    gap: 8px;
+    padding: 2px 1px 5px;
+  }
+
+  .chat-gif-categories button {
+    min-height: 36px;
+    padding-inline: 13px;
+    font-size: 12px;
+  }
+
+  .chat-gif-grid {
+    flex: 1 1 auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 11px;
+    padding: 2px 3px 8px 1px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-gif-tile {
+    gap: 6px;
+  }
+
+  .chat-gif-send {
+    gap: 7px;
+    padding: 7px;
+    border-radius: 13px;
+  }
+
+  .chat-gif-send img {
+    height: clamp(112px, 18dvh, 164px);
+    border-radius: 9px;
+    object-fit: cover;
+  }
+
+  .chat-gif-send strong {
+    padding: 1px 3px 3px;
+    font-size: 12px;
+  }
+
+  .chat-gif-tile > a {
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+
+  .chat-gif-empty {
+    padding: 28px 12px;
+    font-size: 14px;
+  }
+
+  .chat-gif-manual {
+    flex: 0 0 auto;
+    padding-top: 9px;
+  }
+
+  .chat-gif-manual summary {
+    min-height: 28px;
+    font-size: 12px;
+  }
+
+  .chat-gif-manual form {
+    gap: 8px;
+    margin-top: 9px;
+  }
+
+  .chat-gif-manual input,
+  .chat-gif-manual button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .chat-gif-credit {
+    flex: 0 0 auto;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 380px) {
+  .chat-gif-picker {
+    inset-inline: max(7px, env(safe-area-inset-left)) max(7px, env(safe-area-inset-right));
+    bottom: calc(7px + env(safe-area-inset-bottom));
+    height: min(80dvh, 680px);
+    padding: 11px;
+    gap: 9px;
+  }
+
+  .chat-gif-grid { gap: 8px; }
+  .chat-gif-send img { height: clamp(100px, 17dvh, 140px); }
+}
