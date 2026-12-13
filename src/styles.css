@@ -1704,3 +1704,131 @@ img, video { max-width: 100%; }
   .chat-gif-grid { gap: 8px; }
   .chat-gif-send img { height: clamp(100px, 17dvh, 140px); }
 }
+
+/* Final repair: keep GIF picker controls in their intended rows on mobile.
+   The former broad .chat-gif-picker > div rule accidentally turned the
+   category strip into a grid, while a generic button width forced every
+   category to occupy a full row. */
+.chat-gif-picker > .chat-gif-picker-head,
+.chat-gif-picker > .chat-gif-categories,
+.chat-gif-picker > .chat-gif-grid {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.chat-gif-picker > .chat-gif-picker-head {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, .8fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-gif-picker > .chat-gif-categories {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+}
+
+.chat-gif-picker > .chat-gif-categories > button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: auto !important;
+  min-width: max-content;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-gif-picker > .chat-gif-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  min-height: 120px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .chat-gif-picker {
+    box-sizing: border-box;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch;
+    width: auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .chat-gif-picker > .chat-gif-picker-head {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .chat-gif-picker > .chat-gif-picker-head > div {
+    display: grid;
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .chat-gif-picker > .chat-gif-picker-head input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .chat-gif-picker > .chat-gif-categories {
+    display: flex !important;
+    flex: 0 0 auto;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 1px 7px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-gif-picker > .chat-gif-categories > button {
+    flex: 0 0 auto;
+    width: auto !important;
+    min-width: max-content;
+    scroll-snap-align: start;
+  }
+
+  .chat-gif-picker > .chat-gif-grid {
+    display: grid !important;
+    flex: 1 1 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    min-height: 150px;
+    width: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .chat-gif-picker > .chat-gif-manual,
+  .chat-gif-picker > .chat-gif-credit {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .chat-gif-picker > .chat-gif-grid { gap: 7px; }
+  .chat-gif-picker > .chat-gif-categories > button {
+    min-height: 34px;
+    padding-inline: 11px;
+  }
+}
